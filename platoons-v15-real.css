@@ -196,6 +196,15 @@ input[type="time"]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:1}
 .gr-tee-select{width:100%;min-height:44px;font-size:var(--fs-subtitle)!important;font-weight:700}
 .gr-guest-pool-chip{cursor:pointer;background:rgba(212,175,106,.12)!important}
 .gr-guest-pool-picks{margin:6px 0}
+.gr-guest-editor{margin-top:12px;padding-top:4px}
+.gr-guest-rows{display:grid;gap:8px;margin:8px 0}
+.gr-guest-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;
+  border:1px dashed rgba(212,175,106,.35);border-radius:12px;padding:10px 12px;
+  background:rgba(20,17,14,.4);
+}
+.gr-guest-row-name{font-weight:850;color:#ffd98a;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gr-guest-remove{padding:8px 12px;min-height:40px}
 
 /* Setup / Account — wider roster editor */
 #grPlatoonDialog.gr-setup-wide[open],

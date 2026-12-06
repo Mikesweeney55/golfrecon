@@ -1599,11 +1599,13 @@ window.grOpenMissionEditor=(id='',warId='',opts={})=>{
     <label>Format${formatSelectMarkup(presetFormat)}</label>
     <label>Attach to War<select id="grMWar" class="gr-mission-select">${warOptions}</select></label>
     <label>Cadets Playing<div class="gr-check-grid">${membersOf(p).map(x=>`<label class="gr-check"><input type="checkbox" data-member="${E(x.id)}" ${memberIds.includes(x.id)?'checked':''}>${E(memberLabel(x))}</label>`).join('')}</div></label>
-    <label>Guests<span class="muted" style="font-weight:600;display:block;margin-top:2px">Guest pool keeps returning players without making them members.</span>
+    <div class="gr-guest-editor">
+      <div class="eyebrow">GUESTS</div>
+      <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Add visiting players for this round. They stay in the guest pool for Match on results import.</p>
+      <div id="grGuests" class="gr-guest-rows"></div>
       <div class="gr-guest-pool-picks" id="grGuestPoolPicks"></div>
-      <div class="gr-guest-add"><input id="grGuestName" placeholder="New guest name"><button class="button secondary" id="grAddGuest" type="button">Add guest</button></div>
-      <div class="gr-guest-list" id="grGuests"></div>
-    </label>
+      <div class="gr-guest-add"><input id="grGuestName" placeholder="Guest name" autocomplete="off" enterkeyhint="done"><button class="button secondary" id="grAddGuest" type="button">Add guest</button></div>
+    </div>
     <label>Notes<textarea id="grMNotes" rows="2" placeholder="Optional">${E(baseNotes)}</textarea></label>
     <div class="gr-league-points-toggle" style="margin-top:12px">
       <div class="eyebrow">MY TIME ⛳ POINTS</div>
@@ -1685,13 +1687,19 @@ window.grOpenMissionEditor=(id='',warId='',opts={})=>{
     refreshMissionPhotos();
   });
   const poolOf=()=>typeof window.grGuestPoolOf==='function'?window.grGuestPoolOf(p):[];
+  let guestAddBusy=false;
   const drawGuests=()=>{
-    d.querySelector('#grGuests').innerHTML=guests.map((g,i)=>`<span class="gr-guest-pill">${E(g)} <button type="button" data-rmguest="${i}">✕</button></span>`).join('');
+    const list=d.querySelector('#grGuests');
+    if(list){
+      list.innerHTML=guests.length
+        ? guests.map((g,i)=>`<div class="gr-guest-row"><span class="gr-guest-row-name">${E(g)}</span><button type="button" class="button secondary gr-guest-remove" data-rmguest="${i}" aria-label="Remove ${E(g)}">Remove</button></div>`).join('')
+        : `<div class="muted" style="font-size:var(--fs-data)">No guests on this round yet.</div>`;
+    }
     const picks=d.querySelector('#grGuestPoolPicks');
     if(picks){
-      const pool=poolOf().filter(g=>!guests.some(x=>x.toLowerCase()===String(g.name).toLowerCase()));
+      const pool=poolOf().filter(g=>!guests.some(x=>x.toLowerCase()===String(g.name||'').toLowerCase()));
       picks.innerHTML=pool.length
-        ? `<div class="muted" style="font-size:var(--fs-data);margin:4px 0">From guest pool — tap to add</div><div class="gr-guest-list">${pool.map(g=>`<button type="button" class="gr-guest-pill gr-guest-pool-chip" data-pool-guest="${E(g.name)}">${E(g.name)}</button>`).join('')}</div>`
+        ? `<div class="muted" style="font-size:var(--fs-data);margin:4px 0 6px">From guest pool — tap once to add</div><div class="gr-guest-list">${pool.map(g=>`<button type="button" class="gr-guest-pill gr-guest-pool-chip" data-pool-guest="${E(g.name)}">${E(g.name)}</button>`).join('')}</div>`
         : '';
     }
   };
@@ -1700,27 +1708,48 @@ window.grOpenMissionEditor=(id='',warId='',opts={})=>{
     if(typeof window.grUpsertGuestPool==='function')window.grUpsertGuestPool(p,name);
   };
   const addGuestName=v=>{
+    if(guestAddBusy)return false;
     const name=String(v||'').trim();
-    if(!name)return;
-    if(guests.some(g=>g.toLowerCase()===name.toLowerCase()))return;
+    if(!name)return false;
+    if(guests.some(g=>g.toLowerCase()===name.toLowerCase()))return false;
+    guestAddBusy=true;
     guests.push(name);
     rememberGuest(name);
-    drawGuests();
+    // Defer redraw so a second touch on the same spot can't re-fire on a replaced control.
+    requestAnimationFrame(()=>{
+      drawGuests();
+      guestAddBusy=false;
+    });
+    return true;
   };
   const addGuest=()=>{
     const input=d.querySelector('#grGuestName');
     const v=String(input?.value||'').trim();
     if(!v)return;
-    addGuestName(v);
-    input.value='';
+    if(addGuestName(v)&&input)input.value='';
   };
-  d.querySelector('#grGuests').onclick=e=>{const btn=e.target.closest('[data-rmguest]');if(!btn)return;guests.splice(Number(btn.getAttribute('data-rmguest')),1);drawGuests()};
+  d.querySelector('#grGuests')?.addEventListener('click',e=>{
+    const btn=e.target.closest('[data-rmguest]');
+    if(!btn)return;
+    e.preventDefault();
+    e.stopPropagation();
+    const idx=Number(btn.getAttribute('data-rmguest'));
+    if(!Number.isInteger(idx)||idx<0||idx>=guests.length)return;
+    guests.splice(idx,1);
+    drawGuests();
+  });
   d.querySelector('#grGuestPoolPicks')?.addEventListener('click',e=>{
-    const b=e.target.closest('[data-pool-guest]');if(!b)return;
+    const b=e.target.closest('[data-pool-guest]');
+    if(!b||b.disabled)return;
+    e.preventDefault();
+    e.stopPropagation();
+    b.disabled=true;
     addGuestName(b.getAttribute('data-pool-guest'));
   });
-  d.querySelector('#grAddGuest').onclick=e=>{e.preventDefault();addGuest()};
-  d.querySelector('#grGuestName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addGuest()}});
+  d.querySelector('#grAddGuest')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();addGuest()});
+  d.querySelector('#grGuestName')?.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();e.stopPropagation();addGuest()}
+  });
 
   const courseEl=()=>d.querySelector('#grMCourse');
   const syncBanner=()=>{
