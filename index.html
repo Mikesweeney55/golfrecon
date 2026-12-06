@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=237">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=238">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -4058,11 +4058,18 @@ function openMissionImport(id){
   const p=loadPlatoonLocal(),m=(p.missions||[]).find(x=>x.id===id);if(!m)return;
   const roster=(p.members||[]).filter(x=>x.status!=='inactive');
   const d=platoonDialog(`<div class="dialog-head"><div><div class="eyebrow">MISSION RESULTS IMPORT</div><h2 style="margin:5px 0 0">${safeText(m.title||m.locationName)}</h2></div><button class="icon-button" type="button" onclick="closePlatoonDialog()">✕</button></div>
-    <div class="platoon-notice">Upload the 18Birdies results screen. Review and correct before saving. Guests can be linked from the Match menu.</div>
-    <label class="upload-zone" style="cursor:pointer"><strong>Add results screenshots</strong><span>Gross · Net · Finish · Points</span><input id="platoonImportFiles" type="file" accept="image/*" multiple></label>
-    <div id="platoonImportFileList" class="platoon-file-list"></div><div id="platoonImportOutput"></div>
-    <div class="dialog-actions sticky-actions"><button class="button secondary" type="button" onclick="closePlatoonDialog()">Cancel</button><button class="button primary" id="parsePlatoonResultsBtn" type="button">Parse Results</button></div>`);
+    <div class="platoon-import-setup">
+      <div class="platoon-notice">Upload the 18Birdies results screen. Review and correct before saving. Guests can be linked from the Match menu.</div>
+      <label class="upload-zone" style="cursor:pointer"><strong>Add results screenshots</strong><span>Gross · Net · Finish · Points</span><input id="platoonImportFiles" type="file" accept="image/*" multiple></label>
+      <div id="platoonImportFileList" class="platoon-file-list"></div>
+    </div>
+    <div id="platoonImportOutput"></div>
+    <div class="dialog-actions sticky-actions platoon-import-parse-actions"><button class="button secondary" type="button" onclick="closePlatoonDialog()">Cancel</button><button class="button primary" id="parsePlatoonResultsBtn" type="button">Parse Results</button></div>`);
   const input=d.querySelector('#platoonImportFiles'),list=d.querySelector('#platoonImportFileList'),out=d.querySelector('#platoonImportOutput'),btn=d.querySelector('#parsePlatoonResultsBtn');
+  const setImportReviewMode=on=>{
+    d.classList.toggle('is-import-review',!!on);
+    if(!on)out.innerHTML='';
+  };
   input.onchange=()=>{list.textContent=[...input.files].map(f=>f.name).join(' · ')};
   const numOrNull=v=>{const t=String(v??'').trim();if(t===''||t==='—')return null;const n=Number(t);return Number.isFinite(n)?n:null};
   const normKey=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -4232,14 +4239,22 @@ function openMissionImport(id){
         const norm=typeof window.grNormalizeOfficialResultRow==='function'?window.grNormalizeOfficialResultRow(r):r;
         return {...r,...norm};
       });
+      setImportReviewMode(true);
       out.innerHTML=`<div class="platoon-notice">Confidence ${Math.round(100*(parsed.confidence||0))}%${(parsed.warnings||[]).length?` · ${safeText(parsed.warnings.join(' · '))}`:''}</div>
         <div class="eyebrow" style="margin-top:10px">REVIEW BEFORE SAVE</div>
-        <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Match each scorecard name to a Cadet or Guest. Use <strong>Add as guest…</strong> for anyone not on the list.</p>
-        <table class="platoon-results-table gr-import-review"><thead><tr><th>Player</th><th>Match</th><th>HCP</th><th>Gross</th><th>Net</th><th>Pos</th><th>Pts</th><th>Eagles</th></tr></thead><tbody>${rows.map((r,i)=>
+        <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Scroll to match every player. Use <strong>Add as guest…</strong> for anyone not on the Cadet list.</p>
+        <div class="gr-import-review-wrap"><table class="platoon-results-table gr-import-review"><thead><tr><th>Player</th><th>Match</th><th>HCP</th><th>Gross</th><th>Net</th><th>Pos</th><th>Pts</th><th>Eagles</th></tr></thead><tbody>${rows.map((r,i)=>
           `<tr data-import-row="${i}"><td><input data-name value="${safeText(r.player_name||'')}"></td><td>${matchSelectHtml(r.player_name||'')}</td><td><input data-hcp inputmode="decimal" value="${r.handicap??''}"></td><td><input data-gross inputmode="decimal" value="${r.gross??''}"></td><td><input data-net inputmode="decimal" value="${r.net??''}"></td><td><input data-pos inputmode="numeric" value="${r.finish_position??''}"></td><td><input data-pts inputmode="decimal" value="${r.raw_points??''}"></td><td><input data-eagles inputmode="numeric" value="${r.eagle_count??''}"></td></tr>`
-        ).join('')}</tbody></table>
+        ).join('')}</tbody></table></div>
         <div class="dialog-actions sticky-actions"><button class="button secondary" id="discardParsedMissionResults" type="button">Discard</button><button class="button primary" id="saveParsedMissionResults" type="button">Save Official Results</button></div>`;
-      out.querySelector('#discardParsedMissionResults').onclick=()=>{out.innerHTML=''};
+      // Scroll the dialog card to the review block so Match rows aren't stuck off-screen.
+      queueMicrotask(()=>{
+        const card=d.querySelector('.dialog-card');
+        const anchor=out.querySelector('.eyebrow');
+        try{anchor?.scrollIntoView({block:'start',behavior:'smooth'})}catch{}
+        if(card)card.scrollTop=Math.max(0,(anchor?.offsetTop||0)-8);
+      });
+      out.querySelector('#discardParsedMissionResults').onclick=()=>{setImportReviewMode(false)};
       out.querySelector('#saveParsedMissionResults').onclick=saveReviewed;
       out.querySelectorAll('[data-match]').forEach(sel=>{
         sel.addEventListener('change',()=>{
@@ -6491,10 +6506,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=237"></script>
-  <script src="platoon-mission-core.js?v=237"></script>
-  <script src="platoon-hq-records.js?v=237"></script>
-  <script src="platoons-v15-real.js?v=237"></script>
+  <script src="platoon-recap-shared.js?v=238"></script>
+  <script src="platoon-mission-core.js?v=238"></script>
+  <script src="platoon-hq-records.js?v=238"></script>
+  <script src="platoons-v15-real.js?v=238"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>

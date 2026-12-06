@@ -28,8 +28,12 @@
   .sticky-actions{position:sticky;bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .gr-war-card .gr-leaderboard{font-size:var(--fs-data)}
   .gr-import-review{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
-  #grPlatoonDialog[open]{width:min(560px,calc(100vw - 20px))!important;max-height:min(90dvh,calc(100dvh - 20px))!important}
-  #grPlatoonDialog[open] .dialog-card{max-height:min(90dvh,calc(100dvh - 20px));overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  #grPlatoonDialog[open],
+  #platoonDynamicDialog[open],
+  dialog.platoon-modal[open]{width:min(560px,calc(100vw - 20px))!important;max-height:min(92dvh,calc(100dvh - 12px))!important}
+  #grPlatoonDialog[open] .dialog-card,
+  #platoonDynamicDialog[open] .dialog-card,
+  dialog.platoon-modal[open] .dialog-card{max-height:min(92dvh,calc(100dvh - 12px))!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch;padding-bottom:calc(20px + env(safe-area-inset-bottom))!important}
 }
 
 /* Platoons subnav + shell (audit Phase 2 — formerly patch-v5) */
@@ -39,30 +43,55 @@
 .gr-platoons-shell{padding-bottom:calc(138px + env(safe-area-inset-bottom))}
 @media(max-width:700px){.gr-platoon-subnav{bottom:calc(70px + env(safe-area-inset-bottom));width:calc(100% - 16px);border-radius:16px}.gr-platoon-subtab{padding:11px 6px;font-size:var(--fs-data)}}
 @media(min-width:901px){.gr-platoon-subnav{bottom:calc(78px + env(safe-area-inset-bottom))}}
-/* Centered mid-screen popups (mission / war / HQ editors — not full-bleed) */
+/* Centered mid-screen popups (mission / war / HQ editors — not full-bleed).
+   Must beat index.html's `dialog{overflow:visible!important}` and theme
+   `.dialog-card{overflow:hidden}` so tall review tables can scroll on iOS. */
 #grPlatoonDialog[open],
-dialog.platoon-modal[open]{
-  position:fixed;
-  inset:0;
-  width:min(560px,calc(100vw - 28px));
-  max-width:560px;
-  max-height:min(86dvh,calc(100dvh - 28px));
-  height:fit-content;
-  margin:auto;
-  overflow:hidden;
-  border:0;
-  padding:0;
-  background:transparent;
+dialog.platoon-modal[open],
+#platoonDynamicDialog[open]{
+  position:fixed!important;
+  inset:0!important;
+  width:min(560px,calc(100vw - 28px))!important;
+  max-width:560px!important;
+  max-height:min(92dvh,calc(100dvh - 16px))!important;
+  height:auto!important;
+  margin:auto!important;
+  overflow:hidden!important;
+  border:0!important;
+  padding:0!important;
+  background:transparent!important;
 }
 #grPlatoonDialog[open] .dialog-card,
-dialog.platoon-modal[open] .dialog-card{
-  box-sizing:border-box;
-  width:100%;
-  max-height:min(86dvh,calc(100dvh - 28px));
-  overflow-y:auto;
-  -webkit-overflow-scrolling:touch;
+dialog.platoon-modal[open] .dialog-card,
+#platoonDynamicDialog[open] .dialog-card{
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-height:min(92dvh,calc(100dvh - 16px))!important;
+  overflow-x:hidden!important;
+  overflow-y:auto!important;
+  -webkit-overflow-scrolling:touch!important;
   overscroll-behavior:contain;
-  padding-bottom:calc(28px + env(safe-area-inset-bottom));
+  touch-action:pan-y;
+  padding-bottom:calc(28px + env(safe-area-inset-bottom))!important;
+}
+/* Results import review: keep Match table scrollable above sticky Save */
+#platoonDynamicDialog[open].is-import-review .platoon-import-setup,
+#platoonDynamicDialog[open].is-import-review .platoon-import-parse-actions{
+  display:none!important;
+}
+#platoonImportOutput{
+  min-height:0;
+}
+#platoonImportOutput .gr-import-review-wrap{
+  overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+  margin:0 -4px;
+  padding:0 4px 8px;
+}
+#platoonDynamicDialog[open] .sticky-actions{
+  position:sticky;
+  bottom:0;
+  z-index:8;
 }
 .gr-hq-edit-row .gr-date-quick{margin-top:4px}
 .gr-hq-edit-row .gr-mission-select,
