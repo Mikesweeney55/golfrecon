@@ -774,17 +774,29 @@ async function ensureMissionCourse(supabase:any,seed:any,mission:any){
   return row;
 }
 
+function mergeMissingRoundArray(existing:any,incoming:any){
+  const a=Array.isArray(existing)?existing:[];
+  const b=Array.isArray(incoming)?incoming:[];
+  const n=Math.max(a.length,b.length);
+  return Array.from({length:n},(_,i)=>a[i]!==null&&a[i]!==undefined?a[i]:(b[i]??null));
+}
+function roundHasAnyHoleScores(scores:any){
+  return (Array.isArray(scores)?scores:[]).some((s:any)=>s!=null&&s!==""&&Number.isFinite(Number(s)));
+}
+
 /**
  * Fan out Mission scorecard seeds into every linked Golf Recon member's personal
  * golfiq_rounds (totals-only or hole detail). Guests / unlinked cadets are skipped.
  * Idempotent via source_key = mission:<fingerprint>.
+ * If the member already uploaded a personal round (same date + gross/net), link that
+ * row instead of creating a second Mission totals shell.
  */
 async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:any){
   const {data:members,error}=await supabase.from("golfrecon_platoon_members")
     .select("id,user_id,client_key").eq("platoon_id",platoonId).eq("status","active");
   if(error)throw error;
   const byKey=new Map((members||[]).map((m:any)=>[String(m.client_key||m.id),m]));
-  let saved=0,skipped=0;
+  let saved=0,skipped=0,linked=0;
   const errors:string[]=[];
   for(const mission of (Array.isArray(snapshot?.missions)?snapshot.missions:[])){
     for(const r of (Array.isArray(mission?.results)?mission.results:[])){
@@ -799,6 +811,8 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
       if(gross==null&&net==null&&!hasHoleScores){skipped++;continue}
       if(gross!=null&&gross>=120&&!hasHoleScores){skipped++;continue}
       const sourceKey=`mission:${seed.fingerprint}`;
+      const playedOn=text(seed.date)||text(mission.date);
+      if(!playedOn){skipped++;continue}
       try{
         const {data:existing,error:exErr}=await supabase.from("golfiq_rounds")
           .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
@@ -806,12 +820,66 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         if(existing){saved++;continue}
         const course=await ensureMissionCourse(supabase,seed,mission);
         const holes=hasHoleScores?Math.max(holeRows.length,9):18;
-        const scores=Array.from({length:holes},(_,i)=>{
+        const seedScores=Array.from({length:holes},(_,i)=>{
           const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
           return h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
         });
-        const playedOn=text(seed.date)||text(mission.date);
-        if(!playedOn){skipped++;continue}
+
+        // Round-first path: reuse an existing personal round on the same day/score.
+        let priorQ=supabase.from("golfiq_rounds")
+          .select("id,source_key,course_id,gross,net,scores,import_id,holes,source")
+          .eq("user_id",member.user_id)
+          .eq("played_on",playedOn)
+          .neq("source_key",sourceKey)
+          .limit(12);
+        if(gross!=null)priorQ=priorQ.eq("gross",gross);
+        else if(net!=null)priorQ=priorQ.eq("net",net);
+        const {data:priors,error:priorErr}=await priorQ;
+        if(priorErr)throw priorErr;
+        const priorList=Array.isArray(priors)?priors:[];
+        const prior=priorList.find((row:any)=>String(row.course_id||"")===String(course.id))
+          || priorList.find((row:any)=>roundHasAnyHoleScores(row.scores))
+          || (priorList.length===1?priorList[0]:null);
+
+        if(prior?.id){
+          const priorHoles=Number(prior.holes)||holes||18;
+          const patch:any={
+            source_key:sourceKey,
+            updated_at:new Date().toISOString()
+          };
+          if(prior.net==null&&net!=null)patch.net=net;
+          if(prior.gross==null&&gross!=null)patch.gross=gross;
+          if(hasHoleScores){
+            patch.scores=mergeMissingRoundArray(prior.scores,seedScores.length===priorHoles?seedScores:Array.from({length:priorHoles},(_,i)=>seedScores[i]??null));
+          }
+          // Keep a richer source label if the golfer already imported a full scorecard.
+          if(!roundHasAnyHoleScores(prior.scores)&&!String(prior.source||"").trim()){
+            patch.source="Mission Import";
+          }
+          const {error:linkErr}=await supabase.from("golfiq_rounds")
+            .update(patch).eq("id",prior.id).eq("user_id",member.user_id);
+          if(linkErr)throw linkErr;
+          if(prior.import_id){
+            try{
+              const {data:imp}=await supabase.from("golfiq_round_imports")
+                .select("id,parsed,raw_meta").eq("id",prior.import_id).eq("user_id",member.user_id).maybeSingle();
+              if(imp){
+                const parsed=imp.parsed&&typeof imp.parsed==="object"?structuredClone(imp.parsed):{round:{}};
+                parsed.round=parsed.round||{};
+                parsed.round.mission_id=text(seed.mission_id)||text(mission.id)||parsed.round.mission_id||null;
+                parsed.round.mission_title=text(seed.mission_title)||text(mission.title)||parsed.round.mission_title||null;
+                parsed.round.mission_fingerprint=seed.fingerprint;
+                parsed.round.limited_from_mission=false;
+                const rawMeta={...(imp.raw_meta&&typeof imp.raw_meta==="object"?imp.raw_meta:{}),mission_fingerprint:seed.fingerprint,linked_from_mission:true};
+                await supabase.from("golfiq_round_imports").update({parsed,raw_meta:rawMeta}).eq("id",imp.id).eq("user_id",member.user_id);
+              }
+            }catch{}
+          }
+          linked++;
+          saved++;
+          continue;
+        }
+
         const parsed={
           confidence:seed.limited?0.55:1,
           round:{
@@ -858,7 +926,7 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
           gross,net,
           score_to_par:gross!=null&&Number.isFinite(Number(course.par))?gross-Number(course.par):null,
           holes,
-          scores,
+          scores:seedScores,
           fairways:Array(holes).fill(null),
           gir:Array(holes).fill(null),
           putts:Array(holes).fill(null),
@@ -878,7 +946,7 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
       }
     }
   }
-  return {saved,skipped,errors};
+  return {saved,skipped,linked,errors};
 }
 
 async function saveState(supabase:any,user:any,snapshot:any){
