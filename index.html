@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=241">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=242">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -2265,6 +2265,41 @@ function applyStoredRoundDirectionPatches(){
     if(patch.girDistribution&&!r.girDistribution)r.girDistribution=patch.girDistribution;
   }
   hydrateImpliedDirectionsForAllRounds();
+}
+/** Fill blank hole scores/stats on an existing round from a parsed scorecard. Never overwrites known values. */
+function applyParsedScorecardToRound(r,parsed){
+  if(!r||!parsed)return false;
+  const pr=parsed.round||parsed;
+  const hd=pr.holes_detail||pr.hole_details||[];
+  if(!hd.length)return applyParsedDirectionsToRound(r,parsed);
+  const cc=course(r.courseId);
+  const holes=Number(r.holes)||cc?.holeNumbers?.length||hd.length||18;
+  const arr=(key)=>Array.from({length:holes},(_,i)=>{
+    const hn=Number(cc?.holeNumbers?.[i]??i+1);
+    const h=hd.find(x=>Number(x.hole)===hn)||hd[i];
+    return h?.[key]??null;
+  });
+  const boolArr=(key)=>arr(key).map(v=>v===true||v===1?1:v===false||v===0?0:null);
+  let changed=false;
+  const nextScores=fillBlankArray(r.scores,arr('score'));
+  const nextFw=fillBlankArray(r.fairways,boolArr('fairway_hit'));
+  const nextGir=fillBlankArray(r.gir,boolArr('gir'));
+  const nextPutts=fillBlankArray(r.putts,arr('putts'));
+  const nextChips=fillBlankArray(r.chips,arr('chips'));
+  const nextSand=fillBlankArray(r.sand,arr('sand'));
+  const nextPen=fillBlankArray(r.penalties,arr('penalties'));
+  if(JSON.stringify(nextScores)!==JSON.stringify(r.scores||[])){r.scores=nextScores;changed=true}
+  if(JSON.stringify(nextFw)!==JSON.stringify(r.fairways||[])){r.fairways=nextFw;changed=true}
+  if(JSON.stringify(nextGir)!==JSON.stringify(r.gir||[])){r.gir=nextGir;changed=true}
+  if(JSON.stringify(nextPutts)!==JSON.stringify(r.putts||[])){r.putts=nextPutts;changed=true}
+  if(JSON.stringify(nextChips)!==JSON.stringify(r.chips||[])){r.chips=nextChips;changed=true}
+  if(JSON.stringify(nextSand)!==JSON.stringify(r.sand||[])){r.sand=nextSand;changed=true}
+  if(JSON.stringify(nextPen)!==JSON.stringify(r.penalties||[])){r.penalties=nextPen;changed=true}
+  if(r.gross==null&&pr.gross_score!=null&&Number.isFinite(Number(pr.gross_score))){r.gross=Number(pr.gross_score);changed=true}
+  if(r.net==null&&pr.net_score!=null&&Number.isFinite(Number(pr.net_score))){r.net=Number(pr.net_score);changed=true}
+  if((r.scores||[]).some(s=>s!=null&&s!==''&&Number.isFinite(Number(s))))r.limitedFromMission=false;
+  if(applyParsedDirectionsToRound(r,parsed))changed=true;
+  return changed;
 }
 /** Fill blank hole-direction / distribution fields on an existing round from a parsed scorecard. Never overwrites known dirs. */
 function applyParsedDirectionsToRound(r,parsed){
@@ -5037,14 +5072,17 @@ document.getElementById('saveBackfill').onclick=async()=>{
     btn.textContent='Added ✓';
     // Close immediately so the modal never hangs on "Added ✓".
     try{backfillDlg.close()}catch{}
+    try{if(editDlg?.open)editDlg.close()}catch{}
     resetBackfillDialogUi();
     await bootstrapGolfRecon();
     const local=findRoundAfterBackfill(roundId,parsed);
     if(local){
-      applyParsedDirectionsToRound(local,parsed);
-      // Impute short/hit from binary FH/GIR so Completeness clears without arrow screenshots.
+      // Apply hole scores + stats locally (bootstrap alone used to leave Mission totals unchanged).
+      applyParsedScorecardToRound(local,parsed);
       if(ensureImpliedDirections(local))persistRoundDirectionPatch(local);
       applyStoredRoundDirectionPatches();
+      try{if(typeof saveDbCache==='function')saveDbCache()}catch{}
+      try{state.selectedRoundId=String(local.id)}catch{}
       render();
     }
     const filled=Number(result?.filled)||0;
@@ -6458,9 +6496,10 @@ document.getElementById('saveImport').onclick=async()=>{
       ? (db.rounds.find(x=>String(x.id)===String(targetId))||findRoundAfterBackfill(targetId,pendingImport))
       : findExistingRoundForParsed(pendingImport);
     if(local){
-      applyParsedDirectionsToRound(local,pendingImport);
+      applyParsedScorecardToRound(local,pendingImport);
       if(ensureImpliedDirections(local))persistRoundDirectionPatch(local);
       applyStoredRoundDirectionPatches();
+      try{if(typeof saveDbCache==='function')saveDbCache()}catch{}
       render();
     }
     setTimeout(()=>{try{dlg.close()}catch{}},200);
@@ -6546,10 +6585,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=241"></script>
-  <script src="platoon-mission-core.js?v=241"></script>
-  <script src="platoon-hq-records.js?v=241"></script>
-  <script src="platoons-v15-real.js?v=241"></script>
+  <script src="platoon-recap-shared.js?v=242"></script>
+  <script src="platoon-mission-core.js?v=242"></script>
+  <script src="platoon-hq-records.js?v=242"></script>
+  <script src="platoons-v15-real.js?v=242"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>

@@ -749,7 +749,11 @@ function mergeBackfillParsed(existingParsed, backfillParsed) {
     "sand",
     "penalties",
     "first_putt_distance_ft",
-    "putting_sg"
+    "putting_sg",
+    "fairway_direction",
+    "gir_direction",
+    "fairway_miss_direction",
+    "gir_miss_direction"
   ];
   for (const h of br.holes_detail || []){
     const hn = Number(h.hole);
@@ -766,7 +770,9 @@ function mergeBackfillParsed(existingParsed, backfillParsed) {
       sand: null,
       penalties: null,
       first_putt_distance_ft: null,
-      putting_sg: null
+      putting_sg: null,
+      fairway_direction: null,
+      gir_direction: null
     };
     for (const k of holeFields){
       if ((cur[k] === null || cur[k] === undefined) && h[k] !== null && h[k] !== undefined) cur[k] = h[k];
@@ -1256,124 +1262,104 @@ ${transcript}`;
           if ((a[i] === null || a[i] === undefined) && b[i] !== null && b[i] !== undefined) filled++;
         }
       };
+      // Keep the import audit record in sync when present, but ALWAYS write hole
+      // detail onto the exact golfiq_rounds row the client asked to update.
+      // Matching via syncImportToCore (date/course/gross) often missed Mission-
+      // seeded rounds and left the original totals-only row unchanged.
+      let mergedParsed = parsed;
       if (target.import_id) {
-        const { data: imp, error: impErr } = await supabase.from("golfiq_round_imports").select("id,user_id,source_app,course_name,course_id,played_on,tees,holes,gross_score,net_score,total_putts,fairways_hit,gir,parsed").eq("id", target.import_id).eq("user_id", user.id).single();
+        const { data: imp, error: impErr } = await supabase.from("golfiq_round_imports").select("id,user_id,source_app,course_name,course_id,played_on,tees,holes,gross_score,net_score,total_putts,fairways_hit,gir,parsed").eq("id", target.import_id).eq("user_id", user.id).maybeSingle();
         if (impErr) throw impErr;
-        const mergedParsed = mergeBackfillParsed(imp.parsed, parsed);
-        const oldH = imp.parsed?.round?.holes_detail || [];
-        const newH = mergedParsed?.round?.holes_detail || [];
-        for (const nh of newH){
-          const oh = oldH.find((x)=>Number(x.hole) === Number(nh.hole)) || {};
-          for (const k of [
-            "fairway_hit",
-            "gir",
-            "putts",
-            "chips",
-            "sand",
-            "penalties",
-            "first_putt_distance_ft",
-            "putting_sg"
-          ]){
-            if ((oh[k] === null || oh[k] === undefined) && nh[k] !== null && nh[k] !== undefined) filled++;
-          }
+        if (imp) {
+          mergedParsed = mergeBackfillParsed(imp.parsed, parsed);
+          const mr = mergedParsed.round;
+          const { error: updImpErr } = await supabase.from("golfiq_round_imports").update({
+            parsed: mergedParsed,
+            total_putts: mr.total_putts,
+            fairways_hit: mr.fairways_hit,
+            gir: mr.gir,
+            raw_meta: {
+              confidence: mergedParsed.confidence,
+              warnings: mergedParsed.warnings,
+              backfilled: true
+            }
+          }).eq("id", target.import_id).eq("user_id", user.id);
+          if (updImpErr) throw updImpErr;
         }
-        if (!imp.parsed?.round?.fairway_distribution && mergedParsed.round.fairway_distribution) filled++;
-        if (!imp.parsed?.round?.gir_distribution && mergedParsed.round.gir_distribution) filled++;
-        const mr = mergedParsed.round;
-        const { error: updImpErr } = await supabase.from("golfiq_round_imports").update({
-          parsed: mergedParsed,
-          total_putts: mr.total_putts,
-          fairways_hit: mr.fairways_hit,
-          gir: mr.gir,
-          raw_meta: {
-            confidence: mergedParsed.confidence,
-            warnings: mergedParsed.warnings,
-            backfilled: true
-          }
-        }).eq("id", target.import_id).eq("user_id", user.id);
-        if (updImpErr) throw updImpErr;
-        const refreshed = {
-          ...imp,
-          parsed: mergedParsed,
-          total_putts: mr.total_putts,
-          fairways_hit: mr.fairways_hit,
-          gir: mr.gir
-        };
-        await syncImportToCore(supabase, refreshed, user.id);
-      } else {
-        const { data: c, error: cErr } = await supabase.from("golfiq_courses").select("*").eq("id", target.course_id).single();
-        if (cErr) throw cErr;
-        const br = parsed.round;
-        const hd = (br.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
-        const holes = Number(target.holes) || Number(c.hole_numbers?.length) || hd.length;
-        const incoming = (key, booleanMode = false)=>Array.from({
-            length: holes
-          }, (_, i)=>{
-            const hn = Number(c.hole_numbers?.[i] ?? i + 1);
-            const h = hd.find((x)=>Number(x.hole) === hn) || hd[i];
-            const v = h?.[key] ?? null;
-            if (booleanMode) return v === true ? 1 : v === false ? 0 : null;
-            return v;
-          });
-        const merged = {
-          scores: mergeMissingArray(target.scores, incoming("score")),
-          fairways: mergeMissingArray(target.fairways, incoming("fairway_hit", true)),
-          gir: mergeMissingArray(target.gir, incoming("gir", true)),
-          putts: mergeMissingArray(target.putts, incoming("putts")),
-          chips: mergeMissingArray(target.chips, incoming("chips")),
-          sand: mergeMissingArray(target.sand, incoming("sand")),
-          penalties: mergeMissingArray(target.penalties, incoming("penalties")),
-          fairway_distribution: mergeDirectionalObject(target.fairway_distribution, br.fairway_distribution ? {
-            hitPct: br.fairway_distribution.hit_pct,
-            missLeftPct: br.fairway_distribution.left_pct,
-            missRightPct: br.fairway_distribution.right_pct,
-            missShortPct: br.fairway_distribution.short_pct,
-            missLongPct: br.fairway_distribution.long_pct,
-            missFairwaysHitPct: 0
-          } : null),
-          gir_distribution: mergeDirectionalObject(target.gir_distribution, br.gir_distribution ? {
-            hitPct: br.gir_distribution.hit_pct,
-            missShortPct: br.gir_distribution.short_pct,
-            missLeftPct: br.gir_distribution.left_pct,
-            missRightPct: br.gir_distribution.right_pct,
-            missLongPct: br.gir_distribution.long_pct,
-            missGirPct: br.gir_distribution.other_pct,
-            noChancePct: 0
-          } : null),
+      }
+      const { data: c, error: cErr } = await supabase.from("golfiq_courses").select("*").eq("id", target.course_id).single();
+      if (cErr) throw cErr;
+      const br = mergedParsed.round || {};
+      const hd = (br.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
+      const holes = Number(target.holes) || Number(c.hole_numbers?.length) || hd.length || 18;
+      const incoming = (key, booleanMode = false)=>Array.from({
+          length: holes
+        }, (_, i)=>{
+          const hn = Number(c.hole_numbers?.[i] ?? i + 1);
+          const h = hd.find((x)=>Number(x.hole) === hn) || hd[i];
+          const v = h?.[key] ?? null;
+          if (booleanMode) return v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null;
+          return v;
+        });
+      const merged = {
+        scores: mergeMissingArray(target.scores, incoming("score")),
+        fairways: mergeMissingArray(target.fairways, incoming("fairway_hit", true)),
+        gir: mergeMissingArray(target.gir, incoming("gir", true)),
+        putts: mergeMissingArray(target.putts, incoming("putts")),
+        chips: mergeMissingArray(target.chips, incoming("chips")),
+        sand: mergeMissingArray(target.sand, incoming("sand")),
+        penalties: mergeMissingArray(target.penalties, incoming("penalties")),
+        fairway_distribution: mergeDirectionalObject(target.fairway_distribution, br.fairway_distribution ? {
+          hitPct: br.fairway_distribution.hit_pct,
+          missLeftPct: br.fairway_distribution.left_pct,
+          missRightPct: br.fairway_distribution.right_pct,
+          missShortPct: br.fairway_distribution.short_pct,
+          missLongPct: br.fairway_distribution.long_pct,
+          missFairwaysHitPct: 0
+        } : null),
+        gir_distribution: mergeDirectionalObject(target.gir_distribution, br.gir_distribution ? {
+          hitPct: br.gir_distribution.hit_pct,
+          missShortPct: br.gir_distribution.short_pct,
+          missLeftPct: br.gir_distribution.left_pct,
+          missRightPct: br.gir_distribution.right_pct,
+          missLongPct: br.gir_distribution.long_pct,
+          missGirPct: br.gir_distribution.other_pct,
+          noChancePct: 0
+        } : null),
+        updated_at: new Date().toISOString()
+      };
+      countFilled(target.scores, merged.scores);
+      countFilled(target.fairways, merged.fairways);
+      countFilled(target.gir, merged.gir);
+      countFilled(target.putts, merged.putts);
+      countFilled(target.chips, merged.chips);
+      countFilled(target.sand, merged.sand);
+      countFilled(target.penalties, merged.penalties);
+      if (!target.fairway_distribution && merged.fairway_distribution) filled++;
+      if (!target.gir_distribution && merged.gir_distribution) filled++;
+      const { error: roundUpdErr } = await supabase.from("golfiq_rounds").update(merged).eq("id", roundId).eq("user_id", user.id);
+      if (roundUpdErr) throw roundUpdErr;
+      const { data: existingPut, error: putReadErr } = await supabase.from("golfiq_putting_details").select("hole").eq("user_id", user.id).eq("round_date", target.played_on).eq("course_id", target.course_id);
+      if (putReadErr) throw putReadErr;
+      const known = new Set((existingPut || []).map((x)=>Number(x.hole)));
+      const newPut = hd.filter((h)=>h.first_putt_distance_ft != null && h.putts != null && !known.has(Number(h.hole))).map((h)=>({
+          user_id: user.id,
+          source_key: `backfill:${roundId}:putt:${h.hole}`,
+          round_date: target.played_on,
+          course_id: target.course_id,
+          hole: Number(h.hole),
+          distance: Number(h.first_putt_distance_ft),
+          putts: Number(h.putts),
+          sg: h.putting_sg == null ? 0 : Number(h.putting_sg),
+          import_id: target.import_id || null,
           updated_at: new Date().toISOString()
-        };
-        countFilled(target.fairways, merged.fairways);
-        countFilled(target.gir, merged.gir);
-        countFilled(target.putts, merged.putts);
-        countFilled(target.chips, merged.chips);
-        countFilled(target.sand, merged.sand);
-        countFilled(target.penalties, merged.penalties);
-        if (!target.fairway_distribution && merged.fairway_distribution) filled++;
-        if (!target.gir_distribution && merged.gir_distribution) filled++;
-        const { error: roundUpdErr } = await supabase.from("golfiq_rounds").update(merged).eq("id", roundId).eq("user_id", user.id);
-        if (roundUpdErr) throw roundUpdErr;
-        const { data: existingPut, error: putReadErr } = await supabase.from("golfiq_putting_details").select("hole").eq("user_id", user.id).eq("round_date", target.played_on).eq("course_id", target.course_id);
-        if (putReadErr) throw putReadErr;
-        const known = new Set((existingPut || []).map((x)=>Number(x.hole)));
-        const newPut = hd.filter((h)=>h.first_putt_distance_ft != null && h.putts != null && !known.has(Number(h.hole))).map((h)=>({
-            user_id: user.id,
-            source_key: `backfill:${roundId}:putt:${h.hole}`,
-            round_date: target.played_on,
-            course_id: target.course_id,
-            hole: Number(h.hole),
-            distance: Number(h.first_putt_distance_ft),
-            putts: Number(h.putts),
-            sg: h.putting_sg == null ? 0 : Number(h.putting_sg),
-            import_id: null,
-            updated_at: new Date().toISOString()
-          }));
-        if (newPut.length) {
-          const { error: newPutErr } = await supabase.from("golfiq_putting_details").upsert(newPut, {
-            onConflict: "source_key"
-          });
-          if (newPutErr) throw newPutErr;
-          filled += newPut.length;
-        }
+        }));
+      if (newPut.length) {
+        const { error: newPutErr } = await supabase.from("golfiq_putting_details").upsert(newPut, {
+          onConflict: "source_key"
+        });
+        if (newPutErr) throw newPutErr;
+        filled += newPut.length;
       }
       return new Response(JSON.stringify({
         ok: true,
