@@ -666,13 +666,23 @@ function platoonStandings(p){
     const keys=[memberLabel(m),m.name,m.displayName,...setupAliasesOf(m)].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean);
     for(const k of keys)if(!score.has(k))score.set(k,entry);
   }
-  for(const m of (p.missions||[])){
-    if(m.type==='war'||m.status!=='completed')continue;
-    if(m.league_points===false)continue;
-    for(const r of resultRows(m)){
-      const k=String(r.player_name||'').trim().toLowerCase();
-      if(!score.has(k))continue;
-      const x=score.get(k);
+  const cupMissions=typeof window.grUniqueCupMissions==='function'
+    ?window.grUniqueCupMissions(p)
+    :(p.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed'&&m.league_points!==false);
+  for(const m of cupMissions){
+    const rows=typeof window.grDedupeOfficialResults==='function'
+      ?window.grDedupeOfficialResults(resultRows(m),p)
+      :resultRows(m);
+    const seen=new Set();
+    for(const r of rows){
+      const mem=typeof window.grCanonicalMember==='function'?window.grCanonicalMember(p,r.player_name):null;
+      const keys=mem
+        ?[memberLabel(mem),mem.name,mem.displayName,...setupAliasesOf(mem)].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean)
+        :[String(r.player_name||'').trim().toLowerCase()].filter(Boolean);
+      const hit=keys.find(k=>score.has(k));
+      if(!hit||seen.has(hit))continue;
+      seen.add(hit);
+      const x=score.get(hit);
       x.played+=1;
       x.totalPoints+=Number(r.raw_points||0);
     }

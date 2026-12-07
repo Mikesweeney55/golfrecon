@@ -581,12 +581,19 @@ async function openImport(){
         if(saved.length<results.length){
           return alert(`Match every player before creating the Mission.${safety.unmatched.length?` Still unmatched: ${safety.unmatched.join(', ')}`:''}`);
         }
+        // One row per roster seat / guest name — duplicate matches were double-counting cup rounds.
+        const savedRows=typeof window.grDedupeOfficialResults==='function'?window.grDedupeOfficialResults(saved,p):saved;
         const story=d.querySelector('#grPastStory')?.value.trim()||'';
         const guestList=[...new Set(guests.map(g=>String(g||'').trim()).filter(Boolean))];
         const photos=(typeof window.grCleanMissionPhotos==='function'?window.grCleanMissionPhotos(missionPhotos):missionPhotos.slice(0,photoMax));
+        const fp=typeof window.grResultsFingerprint==='function'?window.grResultsFingerprint(savedRows):'';
+        const already=(p.missions||[]).find(m=>m&&m.type!=='war'&&m.status==='completed'&&String(m.date||'')===String(date||'')&&fp&&typeof window.grResultsFingerprint==='function'&&window.grResultsFingerprint(m.results||[])===fp);
+        if(already){
+          return alert(`This round already exists as “${already.title||'Mission'}” on ${date}. Open that Mission instead of importing again.`);
+        }
         const built=typeof window.grBuildCompletedMissionFromImport==='function'
-          ? window.grBuildCompletedMissionFromImport({id:uid(),date,teeTime,courseId,locationName,title,format,notes:story,recap_note:story,participants,guests:guestList,results:saved,photos,league_points:leaguePoints})
-          : {ok:true,mission:{id:uid(),date,teeTime,type:'battle',courseId,locationName,title,format,notes:story,status:'completed',participants:[...new Set(participants)],guests:guestList,results:saved,photos,league_points:leaguePoints,recap_note:story||undefined}};
+          ? window.grBuildCompletedMissionFromImport({id:uid(),date,teeTime,courseId,locationName,title,format,notes:story,recap_note:story,participants,guests:guestList,results:savedRows,photos,league_points:leaguePoints})
+          : {ok:true,mission:{id:uid(),date,teeTime,type:'battle',courseId,locationName,title,format,notes:story,status:'completed',participants:[...new Set(participants)],guests:guestList,results:savedRows,photos,league_points:leaguePoints,recap_note:story||undefined}};
         if(!built.ok){alert(built.error||'Could not create Mission.');return}
         const mission=built.mission;
         mission.league_points=leaguePoints;

@@ -121,6 +121,47 @@ function normalizeOfficialResults(rows){
   return (Array.isArray(rows)?rows:[]).map(normalizeOfficialResultRow);
 }
 
+/** Prefer the richer of two official rows when the same player appears twice. */
+function preferOfficialResultRow(a,b){
+  if(!a)return b;if(!b)return a;
+  const pts=(r)=>Number.isFinite(Number(r?.raw_points))?Number(r.raw_points):-Infinity;
+  const fin=(r)=>Number.isFinite(Number(r?.finish_position))?Number(r.finish_position):999;
+  const holes=(r)=>Array.isArray(r?.holes)?r.holes.length:0;
+  if(pts(b)!==pts(a))return pts(b)>pts(a)?b:a;
+  if(fin(b)!==fin(a))return fin(b)<fin(a)?b:a;
+  if(holes(b)!==holes(a))return holes(b)>holes(a)?b:a;
+  return a;
+}
+
+/**
+ * One official row per roster seat (or guest name). Prevents a single Mission
+ * from counting twice in My Time Points when OCR/match created duplicate rows.
+ */
+function dedupeOfficialResults(rows,p=null){
+  const list=normalizeOfficialResults(rows);
+  const map=new Map();
+  for(const r of list){
+    const key=resultMatchKey(r,p);
+    map.set(key,preferOfficialResultRow(map.get(key),r));
+  }
+  return [...map.values()];
+}
+
+/** Cup missions with identical date + results fingerprint collapse to one credit. */
+function uniqueCupMissions(p){
+  const complete=(p?.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed');
+  const cup=complete.filter(countsForLeaguePoints);
+  const seen=new Set();
+  const out=[];
+  for(const m of cup){
+    const fp=`${String(m.date||'')}|${resultsFingerprint(m.results||[])}`;
+    if(!fp.endsWith('|')&&seen.has(fp))continue;
+    if(!fp.endsWith('|'))seen.add(fp);
+    out.push(m);
+  }
+  return out;
+}
+
 /**
  * Prepare + validate Mission create/edit payload.
  * Preserves existing id, status, results, and war linkage notes composition is left to caller when using composeNotes.
@@ -205,7 +246,7 @@ function setOfficialResults(mission,rows,{markCompleted=true,platoon=null}={}){
   if(!mission)return {ok:false,error:'Mission not found.'};
   const prev=Array.isArray(mission.results)?mission.results:[];
   const prevByKey=new Map(prev.map(r=>[resultMatchKey(r,platoon),r]));
-  const normalized=normalizeOfficialResults(rows).map(row=>{
+  const normalized=dedupeOfficialResults(rows,platoon).map(row=>{
     const prior=prevByKey.get(resultMatchKey(row,platoon));
     if(!prior)return row;
     if(Array.isArray(prior.holes)&&prior.holes.length){
@@ -218,9 +259,9 @@ function setOfficialResults(mission,rows,{markCompleted=true,platoon=null}={}){
     if(prior.personal_round_id)row.personal_round_id=prior.personal_round_id;
     return row;
   });
-  mission.results=normalized;
+  mission.results=dedupeOfficialResults(normalized,platoon);
   if(markCompleted)mission.status='completed';
-  return {ok:true,mission,results:normalized};
+  return {ok:true,mission,results:mission.results};
 }
 
 /** Snapshot official results for hole-detail merge (deep clone). */
@@ -743,7 +784,7 @@ function warStandings(p,war){
   // Union of players who actually posted an official result in any completed round.
   const map=new Map();
   for(const m of kids){
-    for(const r of normalizeOfficialResults(m.results||[])){
+    for(const r of dedupeOfficialResults(m.results||[],p)){
       const mem=canon(p,r.player_name);
       const name=mem?.name||r.player_name||'Player';
       const key=mem?.id||String(name).toLowerCase();
@@ -789,7 +830,7 @@ function fmtMyTimePoints(n){
 }
 function myTimePointsStandings(p){
   const complete=(p?.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed');
-  const cupMissions=complete.filter(countsForLeaguePoints);
+  const cupMissions=uniqueCupMissions(p);
   const map=new Map((p?.members||[]).filter(m=>m&&m.status!=='inactive').map(m=>[m.id,{
     id:m.id,
     member:m,
@@ -799,7 +840,8 @@ function myTimePointsStandings(p){
     points:0
   }]));
   for(const m of cupMissions){
-    for(const r of normalizeOfficialResults(m.results||[])){
+    // One credit per member per Mission (duplicate OCR/match rows must not double-count).
+    for(const r of dedupeOfficialResults(m.results||[],p)){
       const mem=canon(p,r.player_name)||(r.hole_detail_canonical_id
         ? (p?.members||[]).find(x=>String(x.id)===String(r.hole_detail_canonical_id))
         : null);
@@ -841,6 +883,8 @@ window.grMergeHolesRich=mergeHolesRich;
 window.grResolveOfficialNet=resolveOfficialNet;
 window.grNormalizeOfficialResultRow=normalizeOfficialResultRow;
 window.grNormalizeOfficialResults=normalizeOfficialResults;
+window.grDedupeOfficialResults=dedupeOfficialResults;
+window.grUniqueCupMissions=uniqueCupMissions;
 window.grHydrateMissingOfficialNets=hydrateMissingOfficialNets;
 window.grPrepareMissionDraft=prepareMissionDraft;
 window.grUpsertMission=upsertMission;
