@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=242">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=243">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -6125,7 +6125,10 @@ function tagRoundFromMissionSeed(round,seed){
   return round;
 }
 
-/** Merge a mission scorecard seed into this device's personal rounds (blanks-only). */
+/** Merge a mission scorecard seed into this device's personal rounds (blanks-only).
+ * Round-first works too: if you already imported a personal scorecard for that
+ * date/course/gross, this tags it to the Mission instead of creating a second row.
+ */
 function mergeMissionSeedIntoPersonal(seed,resultRow){
   if(!seed||typeof db==='undefined'||!Array.isArray(db.rounds))return {claimed:false};
   try{
@@ -6139,7 +6142,8 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
       seed={...seed,limited:true};
     }
     const fakeParsed=missionSeedToParsed(seed);
-    let existing=findPersonalRoundForMissionSeed(seed);
+    // Prefer an already-uploaded personal round (same day/course/score) before creating.
+    let existing=findPersonalRoundForMissionSeed(seed)||findExistingRoundForParsed(fakeParsed);
     let created=false;
     if(!existing){
       const createdOut=mergeImportedRound(fakeParsed,null);
@@ -6154,7 +6158,7 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
       existing=findExistingRoundForParsed(fakeParsed)||findPersonalRoundForMissionSeed(seed);
     }
     if(!existing)return {claimed:false,parsed:fakeParsed};
-    // Fill blanks only onto the existing personal round.
+    // Fill blanks only onto the existing personal round (never wipe hole detail).
     const hd=fakeParsed.round.holes_detail||[];
     const holes=existing.holes||hd.length||18;
     const arr=(key)=>Array.from({length:holes},(_,i)=>{
@@ -6169,9 +6173,10 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
     }
     if(existing.net==null&&seed.net!=null)existing.net=seed.net;
     if(existing.gross==null&&seed.gross!=null)existing.gross=seed.gross;
+    if(roundHasHoleScores(existing))existing.limitedFromMission=false;
     tagRoundFromMissionSeed(existing,seed);
     if(resultRow)resultRow.personal_round_id=String(existing.id);
-    return {claimed:true,merged:true,created,roundId:existing.id,parsed:fakeParsed};
+    return {claimed:true,merged:true,created,linked:!created,roundId:existing.id,parsed:fakeParsed};
   }catch(e){
     console.warn('Mission scorecard claim failed',e);
     return {claimed:false,error:String(e?.message||e)};
@@ -6585,10 +6590,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=242"></script>
-  <script src="platoon-mission-core.js?v=242"></script>
-  <script src="platoon-hq-records.js?v=242"></script>
-  <script src="platoons-v15-real.js?v=242"></script>
+  <script src="platoon-recap-shared.js?v=243"></script>
+  <script src="platoon-mission-core.js?v=243"></script>
+  <script src="platoon-hq-records.js?v=243"></script>
+  <script src="platoons-v15-real.js?v=243"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>
