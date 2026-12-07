@@ -294,31 +294,46 @@ assert(mikeCup?.played===1 && mikeCup?.totalPoints===16, 'Mike gets 1 round / 16
 assert(kevinCup?.played===1 && kevinCup?.totalPoints===8, 'Kevin gets 1 round / 8 pts despite duplicate mission');
 assert(cup.cupRounds===1, 'uniqueCupMissions collapses identical date+results');
 
-/* Persist repair: walk all uploads, strip dup rows, remove twin Missions */
+/* Outing identity: one key = one Mission; normalize collapses twins */
 const repairPlatoon = {id:'t',name:'My Time',members,missions:[structuredClone(dupResultsMission),structuredClone(dupTwin)]};
+const outingA = w.grComputeOutingKey(dupResultsMission.date, dupResultsMission.results);
+const outingB = w.grComputeOutingKey(dupTwin.date, w.grDedupeOfficialResults(dupTwin.results, {members}));
+assert(!!outingA, 'outing key computed for Fridged Final');
+assert(outingA===w.grOutingKeyOf({...dupTwin,results:w.grDedupeOfficialResults(dupTwin.results,{members})})
+  || outingA.startsWith('2026-06-01|'), 'outing key is date + results fingerprint');
 const audit = w.grAuditAndRepairMyTimeCup(repairPlatoon);
 assert(audit?.ok===true, 'cup audit returns ok');
 assert(audit.repairedRows>=1, 'audit removes duplicate Mike rows');
-assert(audit.removedDupes===1, 'audit removes identical twin Mission');
-assert(repairPlatoon.missions.length===1, 'only one Fridged Final remains after repair');
+assert(audit.removedDupes===1, 'normalize removes identical twin Mission');
+assert(repairPlatoon.missions.length===1, 'only one Fridged Final remains after normalize');
 assert(repairPlatoon.missions[0].results.length===2, 'keeper Mission keeps one row per player');
 assert(repairPlatoon.missions[0].id==='mission-dup-rows', 'keeper Mission kept');
+assert(!!repairPlatoon.missions[0].outing_key, 'keeper stamped with outing_key');
+assert(/\[\[GR_OUTING:/.test(String(repairPlatoon.missions[0].notes||'')), 'outing_key persisted in notes');
 const afterRepair = w.grMyTimePointsStandings(repairPlatoon);
-assert(afterRepair.cupRounds===1, 'rebuilt cup still counts one round');
+assert(afterRepair.cupRounds===1, 'cup counts one outing');
 assert(afterRepair.rows.find(r=>r.id==='chief')?.totalPoints===16, 'Mike rebuilt to 16 pts');
 assert(afterRepair.rows.find(r=>r.id==='cunny')?.totalPoints===8, 'Kevin rebuilt to 8 pts');
-/* Fingerprint stable across mission ids so personal Rounds don't double-claim */
+/* Upsert of same outing merges into keeper — never a second card */
+const again = structuredClone(dupResultsMission);
+again.id='mission-should-merge';
+again.title='Fridged Final (reimport)';
+const up = w.grUpsertMission(repairPlatoon, again);
+assert(up?.mergedOuting===true, 'upsert merges same outing_key');
+assert(repairPlatoon.missions.length===1, 'still one Mission after same-outing upsert');
+assert(repairPlatoon.missions[0].title==='Fridged Final (reimport)'||repairPlatoon.missions[0].id==='mission-dup-rows', 'keeper retained');
+/* Fingerprint = member + outing (stable across Mission UUID) */
 const fpA = repairPlatoon.missions[0];
 w.grAttachScorecardSeeds(fpA, repairPlatoon);
-const seedA = fpA.results.find(r=>r.player_name==='Mike Sweeney'||r.player_name==='Mike S.')?.scorecard_seed
-  || fpA.results[0].scorecard_seed;
+const seedA = fpA.results[0].scorecard_seed;
 const twinClone = structuredClone(fpA); twinClone.id='mission-other-id';
 w.grAttachScorecardSeeds(twinClone, repairPlatoon);
 const seedB = twinClone.results[0].scorecard_seed;
-assert(!!seedA?.fingerprint && seedA.fingerprint===seedB.fingerprint, 'mission round fingerprint ignores mission id');
-/* Second pass is idempotent */
+assert(!!seedA?.fingerprint && seedA.fingerprint===seedB.fingerprint, 'personal round fingerprint keyed by outing+member');
+assert(seedA.fingerprint.includes(fpA.outing_key), 'fingerprint embeds outing_key');
+/* Second normalize is idempotent */
 const audit2 = w.grAuditAndRepairMyTimeCup(repairPlatoon);
-assert(audit2?.changed===false, 'second cup audit makes no further changes');
+assert(audit2?.changed===false, 'second normalize makes no further changes');
 
 const summary = {
   ok: failures.length===0,

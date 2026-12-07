@@ -1229,6 +1229,23 @@ function preserveClientPlatoonFields(serverP,localP){
   hydrateBlogPhotos(serverP);
   hydrateRosterProfiles(serverP);
   preserveMissionPhotosOnSync(serverP,localP);
+  // Preserve outing_key / league_points when server rebuild is missing them (pre-tag rows).
+  const localMissions=Array.isArray(localP?.missions)?localP.missions:[];
+  for(const sm of (serverP.missions||[])){
+    if(!sm||sm.type==='war')continue;
+    const lm=localMissions.find(x=>String(x.id)===String(sm.id));
+    if(lm){
+      if(sm.league_points==null&&lm.league_points!=null)sm.league_points=lm.league_points;
+      if(!sm.outing_key&&lm.outing_key)sm.outing_key=lm.outing_key;
+    }
+    if(typeof window.grOutingKeyOf==='function'&&!sm.outing_key){
+      const key=window.grOutingKeyOf(sm);
+      if(key)sm.outing_key=key;
+    }
+  }
+  if(typeof window.grNormalizePlatoonMissions==='function'){
+    try{window.grNormalizePlatoonMissions(serverP)}catch{}
+  }
   if(typeof window.grPreserveMyTimeMasters2026==='function'){
     try{window.grPreserveMyTimeMasters2026(serverP,localP)}catch{}
   }

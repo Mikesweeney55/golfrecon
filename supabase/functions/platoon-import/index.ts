@@ -616,13 +616,20 @@ async function readPlatoonState(supabase:any,platoonId:string){
         email,linked:!!m.user_id,role:m.role
       };
     }),
-    missions:(missions||[]).map((m:any)=>({
-      id:m.client_key||m.id,serverId:m.id,date:m.played_on,teeTime:m.tee_time?String(m.tee_time).slice(0,5):"",
-      type:m.mission_type,courseId:m.course_id||"",locationName:m.location_name,title:m.title||"",
-      format:m.format||"",notes:m.rules_notes||"",status:m.status,
-      participants:participants.filter((x:any)=>x.mission_id===m.id&&x.participant_status!=="withdrawn").map((x:any)=>memberKeyById.get(x.platoon_member_id)).filter(Boolean),
-      results:Array.isArray(m.results_snapshot)?m.results_snapshot:[]
-    })),
+    missions:(missions||[]).map((m:any)=>{
+      const notes=m.rules_notes||"";
+      const outingHit=String(notes).match(/\[\[GR_OUTING:([^\]]+)\]\]/);
+      const leagueOff=/\[\[GR_LEAGUE:0\]\]/.test(String(notes));
+      return {
+        id:m.client_key||m.id,serverId:m.id,date:m.played_on,teeTime:m.tee_time?String(m.tee_time).slice(0,5):"",
+        type:m.mission_type,courseId:m.course_id||"",locationName:m.location_name,title:m.title||"",
+        format:m.format||"",notes,status:m.status,
+        league_points:leagueOff?false:true,
+        outing_key:outingHit?.[1]||"",
+        participants:participants.filter((x:any)=>x.mission_id===m.id&&x.participant_status!=="withdrawn").map((x:any)=>memberKeyById.get(x.platoon_member_id)).filter(Boolean),
+        results:Array.isArray(m.results_snapshot)?m.results_snapshot:[]
+      };
+    }),
     hqMetaSupported:hq.supported
   };
   if(hq.supported){
@@ -689,8 +696,10 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
   const {data:existing,error:eErr}=await supabase.from("golfrecon_missions").select("id,client_key").eq("platoon_id",platoonId);
   if(eErr)throw eErr;
   const byKey=new Map((existing||[]).filter((m:any)=>m.client_key).map((m:any)=>[m.client_key,m]));
+  const incomingKeys=new Set<string>();
   for(const mission of incoming){
     const clientKey=keyFor(mission?.id,`mission-${crypto.randomUUID()}`);
+    incomingKeys.add(clientKey);
     const found=byKey.get(clientKey);
     if(found&&!overwrite)continue;
     const row={
@@ -709,6 +718,16 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
       const {data:part,error:pErr}=await supabase.from("golfrecon_mission_participants").select("id").eq("mission_id",missionId).eq("platoon_member_id",memberId).maybeSingle();
       if(pErr)throw pErr;
       if(!part){const {error}=await supabase.from("golfrecon_mission_participants").insert({mission_id:missionId,platoon_member_id:memberId,participant_status:"playing"});if(error)throw error}
+    }
+  }
+  // Reconcile: Missions removed locally (e.g. twin outing collapsed) must leave the server too.
+  // Guard empty snapshots so a corrupt/partial save cannot wipe the season.
+  if(overwrite&&incomingKeys.size>0){
+    for(const ex of (existing||[])){
+      const k=text(ex?.client_key);
+      if(!k||incomingKeys.has(k))continue;
+      const {error:dErr}=await supabase.from("golfrecon_missions").delete().eq("id",ex.id).eq("platoon_id",platoonId);
+      if(dErr)throw dErr;
     }
   }
 }
