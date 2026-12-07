@@ -951,28 +951,37 @@ async function bootstrapCore(supabase, user) {
       c.id,
       c
     ]));
-  const rounds = (roundsRes.data || []).map((r)=>({
-      id: r.id,
-      date: r.played_on,
-      courseId: r.course_id,
-      gross: r.gross,
-      net: r.net,
-      scoreToPar: r.score_to_par == null ? null : Number(r.score_to_par),
-      holes: r.holes,
-      scores: r.scores || [],
-      fairways: r.fairways || [],
-      gir: r.gir || [],
-      putts: r.putts || [],
-      chips: r.chips || [],
-      sand: r.sand || [],
-      penalties: r.penalties || [],
-      source: r.source,
-      importConfidence: r.import_confidence == null ? null : Number(r.import_confidence),
-      fairwayDistribution: r.fairway_distribution || undefined,
-      girDistribution: r.gir_distribution || undefined,
-      supabaseImportId: r.import_id || null,
-      sourceKey: r.source_key
-    }));
+  const rounds = (roundsRes.data || []).map((r)=>{
+      const sourceKey = r.source_key || null;
+      const missionFingerprint = typeof sourceKey === "string" && sourceKey.startsWith("mission:") ? sourceKey.slice("mission:".length) : null;
+      const scores = r.scores || [];
+      const hasHoleScores = scores.some((s)=>s != null && s !== "" && Number.isFinite(Number(s)));
+      const limitedFromMission = !!(missionFingerprint || /mission/i.test(String(r.source || ""))) && !hasHoleScores;
+      return {
+        id: r.id,
+        date: r.played_on,
+        courseId: r.course_id,
+        gross: r.gross,
+        net: r.net,
+        scoreToPar: r.score_to_par == null ? null : Number(r.score_to_par),
+        holes: r.holes,
+        scores,
+        fairways: r.fairways || [],
+        gir: r.gir || [],
+        putts: r.putts || [],
+        chips: r.chips || [],
+        sand: r.sand || [],
+        penalties: r.penalties || [],
+        source: r.source,
+        importConfidence: r.import_confidence == null ? null : Number(r.import_confidence),
+        fairwayDistribution: r.fairway_distribution || undefined,
+        girDistribution: r.gir_distribution || undefined,
+        supabaseImportId: r.import_id || null,
+        sourceKey,
+        missionFingerprint,
+        limitedFromMission
+      };
+    });
   const puttingDetails = (putRes.data || []).map((p)=>({
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,

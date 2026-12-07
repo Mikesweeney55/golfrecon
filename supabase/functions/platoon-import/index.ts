@@ -737,6 +737,150 @@ async function bootstrapState(supabase:any,user:any,snapshot:any){
   return readPlatoonState(supabase,membership.platoon_id);
 }
 
+function courseSlug(s:string){
+  return String(s||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,80)||"course";
+}
+
+/** Resolve or create a lightweight golfiq course for Mission → personal Round fan-out. */
+async function ensureMissionCourse(supabase:any,seed:any,mission:any){
+  const courseId=text(seed?.course_id)||text(mission?.courseId);
+  if(courseId){
+    const {data}=await supabase.from("golfiq_courses").select("*").eq("id",courseId).maybeSingle();
+    if(data)return data;
+  }
+  const name=text(seed?.course_name)||text(mission?.locationName)||"Mission Course";
+  const {data:courses,error}=await supabase.from("golfiq_courses").select("id,name,base_name,par,hole_numbers,tees");
+  if(error)throw error;
+  const norm=name.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const hit=(courses||[]).find((c:any)=>{
+    const n=String(c.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    const b=String(c.base_name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    return n===norm||b===norm||(norm.length>=6&&(n.includes(norm)||norm.includes(n)));
+  });
+  if(hit)return hit;
+  const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
+  const holes=holeRows.length||18;
+  const id=courseSlug(`${name}-mission-${holes}`);
+  const row={
+    id,name,base_name:name,tees:"Unknown",yardage:0,slope:null,rating:null,par:null,
+    pars:Array(holes).fill(null),
+    hole_numbers:Array.from({length:holes},(_,i)=>i+1),
+    handicaps:Array(holes).fill(null),
+    segment:holes===18?"18 holes":`${holes} holes`,
+    imported:true,updated_at:new Date().toISOString()
+  };
+  const {error:upErr}=await supabase.from("golfiq_courses").upsert(row,{onConflict:"id"});
+  if(upErr)throw upErr;
+  return row;
+}
+
+/**
+ * Fan out Mission scorecard seeds into every linked Golf Recon member's personal
+ * golfiq_rounds (totals-only or hole detail). Guests / unlinked cadets are skipped.
+ * Idempotent via source_key = mission:<fingerprint>.
+ */
+async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:any){
+  const {data:members,error}=await supabase.from("golfrecon_platoon_members")
+    .select("id,user_id,client_key").eq("platoon_id",platoonId).eq("status","active");
+  if(error)throw error;
+  const byKey=new Map((members||[]).map((m:any)=>[String(m.client_key||m.id),m]));
+  let saved=0,skipped=0;
+  const errors:string[]=[];
+  for(const mission of (Array.isArray(snapshot?.missions)?snapshot.missions:[])){
+    for(const r of (Array.isArray(mission?.results)?mission.results:[])){
+      const seed=r?.scorecard_seed;
+      if(!seed?.fingerprint||!seed.member_id){skipped++;continue}
+      const member=byKey.get(String(seed.member_id));
+      if(!member?.user_id){skipped++;continue}
+      const gross=Number.isFinite(Number(seed.gross))?Math.trunc(Number(seed.gross)):null;
+      const net=Number.isFinite(Number(seed.net))?Math.trunc(Number(seed.net)):null;
+      const holeRows=Array.isArray(seed.holes)?seed.holes:[];
+      const hasHoleScores=holeRows.some((h:any)=>Number.isFinite(Number(h?.score)));
+      if(gross==null&&net==null&&!hasHoleScores){skipped++;continue}
+      if(gross!=null&&gross>=120&&!hasHoleScores){skipped++;continue}
+      const sourceKey=`mission:${seed.fingerprint}`;
+      try{
+        const {data:existing,error:exErr}=await supabase.from("golfiq_rounds")
+          .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
+        if(exErr)throw exErr;
+        if(existing){saved++;continue}
+        const course=await ensureMissionCourse(supabase,seed,mission);
+        const holes=hasHoleScores?Math.max(holeRows.length,9):18;
+        const scores=Array.from({length:holes},(_,i)=>{
+          const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
+          return h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
+        });
+        const playedOn=text(seed.date)||text(mission.date);
+        if(!playedOn){skipped++;continue}
+        const parsed={
+          confidence:seed.limited?0.55:1,
+          round:{
+            date:playedOn,
+            course_name:text(seed.course_name)||text(mission.locationName)||course.name,
+            course_id:course.id,
+            gross_score:gross,
+            net_score:net,
+            holes,
+            holes_detail:holeRows,
+            source_app:"Mission Import",
+            mission_id:text(seed.mission_id)||text(mission.id),
+            mission_title:text(seed.mission_title)||text(mission.title)||null,
+            mission_fingerprint:seed.fingerprint,
+            limited_from_mission:!!seed.limited||!hasHoleScores
+          }
+        };
+        const {data:imp,error:impErr}=await supabase.from("golfiq_round_imports").insert({
+          user_id:member.user_id,
+          source_app:"Mission Import",
+          course_name:parsed.round.course_name,
+          course_id:course.id,
+          played_on:playedOn,
+          tees:null,
+          holes,
+          gross_score:gross,
+          net_score:net,
+          total_putts:null,
+          fairways_hit:null,
+          gir:null,
+          parsed,
+          raw_meta:{mission_fingerprint:seed.fingerprint,limited:!!seed.limited||!hasHoleScores}
+        }).select("id").single();
+        if(impErr){
+          // Likely duplicate race — treat as already seeded.
+          skipped++;
+          continue;
+        }
+        const roundValues={
+          user_id:member.user_id,
+          source_key:sourceKey,
+          played_on:playedOn,
+          course_id:course.id,
+          gross,net,
+          score_to_par:gross!=null&&Number.isFinite(Number(course.par))?gross-Number(course.par):null,
+          holes,
+          scores,
+          fairways:Array(holes).fill(null),
+          gir:Array(holes).fill(null),
+          putts:Array(holes).fill(null),
+          chips:Array(holes).fill(null),
+          sand:Array(holes).fill(null),
+          penalties:Array(holes).fill(null),
+          source:"Mission Import",
+          import_confidence:parsed.confidence,
+          import_id:imp.id,
+          updated_at:new Date().toISOString()
+        };
+        const {error:roundErr}=await supabase.from("golfiq_rounds").upsert(roundValues,{onConflict:"source_key"});
+        if(roundErr)throw roundErr;
+        saved++;
+      }catch(e:any){
+        errors.push(String(e?.message||e));
+      }
+    }
+  }
+  return {saved,skipped,errors};
+}
+
 async function saveState(supabase:any,user:any,snapshot:any){
   const {membership}=await ensurePlatoon(supabase,user,snapshot||{});
   if(!["chief","co_chief"].includes(membership.role))throw new Error("PLATOON_ADMIN_REQUIRED");
@@ -761,7 +905,12 @@ async function saveState(supabase:any,user:any,snapshot:any){
   if(error)throw error;
   await upsertMembers(supabase,user,membership.platoon_id,snapshot||{},true);
   await upsertMissions(supabase,user,membership.platoon_id,snapshot||{},true);
-  return readPlatoonState(supabase,membership.platoon_id);
+  // Push Mission totals into every linked member's personal Rounds (best-effort).
+  let personalRounds:{saved:number,skipped:number,errors:string[]}={saved:0,skipped:0,errors:[]};
+  try{personalRounds=await seedLinkedPersonalRounds(supabase,membership.platoon_id,snapshot||{})}
+  catch(e:any){personalRounds={saved:0,skipped:0,errors:[String(e?.message||e)]}}
+  const platoon=await readPlatoonState(supabase,membership.platoon_id);
+  return {platoon,personalRounds};
 }
 
 /** Any linked member can update only their own full/display/alias names. */
@@ -808,7 +957,16 @@ Deno.serve(async(req)=>{
     if(body.action==="parse_personal_round_directions")return response(await parsePersonalRoundDirections(body));
     if(body.action==="bootstrap")return response({platoon:await bootstrapState(supabase,user,body.snapshot||{})});
     if(body.action==="delete_mission")return response({platoon:await deleteMission(supabase,user,body.mission_id)});
-    if(body.action==="save_state")return response({platoon:await saveState(supabase,user,body.snapshot||{})});
+    if(body.action==="save_state"){
+      const saved=await saveState(supabase,user,body.snapshot||{});
+      return response({platoon:saved.platoon,personalRounds:saved.personalRounds||null});
+    }
+    if(body.action==="seed_linked_personal_rounds"){
+      const {membership}=await ensurePlatoon(supabase,user,body.snapshot||{});
+      if(!["chief","co_chief"].includes(membership.role))throw new Error("PLATOON_ADMIN_REQUIRED");
+      const personalRounds=await seedLinkedPersonalRounds(supabase,membership.platoon_id,body.snapshot||{});
+      return response({ok:true,personalRounds});
+    }
     if(body.action==="update_my_seat")return response({platoon:await updateMySeat(supabase,user,body||{})});
     throw new Error("Unsupported Platoon action.");
   }catch(e:any){
