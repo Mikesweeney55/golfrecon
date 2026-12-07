@@ -273,6 +273,27 @@ w.grAttachScorecardSeeds(holePlatoon.missions[0], holePlatoon);
 const holeSeed = holePlatoon.missions[0].results[0].scorecard_seed;
 assert(!!holeSeed?.fingerprint && holeSeed.limited===false && holeSeed.holes.length===2, 'hole seed created for scorecard');
 
+/* Duplicate result rows / duplicate missions must not double My Time Points */
+const dupResultsMission = {
+  id:'mission-dup-rows',title:'Fridged Final',date:'2026-06-01',
+  type:'battle',status:'completed',locationName:'Fridge',league_points:true,
+  participants:['chief','cunny'],
+  results:[
+    {player_name:'Mike S.',net:74,gross:82,raw_points:16,finish_position:1},
+    {player_name:'Mike Sweeney',net:74,gross:82,raw_points:16,finish_position:1},
+    {player_name:'Kevin C.',net:82,gross:93,raw_points:8,finish_position:2}
+  ]
+};
+const dupTwin = structuredClone(dupResultsMission);
+dupTwin.id='mission-dup-twin';
+const cupPlatoon = {id:'t',name:'My Time',members,missions:[structuredClone(dupResultsMission),dupTwin]};
+const cup = w.grMyTimePointsStandings(cupPlatoon);
+const mikeCup = cup.rows.find(r=>r.id==='chief');
+const kevinCup = cup.rows.find(r=>r.id==='cunny');
+assert(mikeCup?.played===1 && mikeCup?.totalPoints===16, 'Mike gets 1 round / 16 pts despite duplicate rows+mission');
+assert(kevinCup?.played===1 && kevinCup?.totalPoints===8, 'Kevin gets 1 round / 8 pts despite duplicate mission');
+assert(cup.cupRounds===1, 'uniqueCupMissions collapses identical date+results');
+
 const summary = {
   ok: failures.length===0,
   passed: passes.length,
