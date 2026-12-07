@@ -1209,7 +1209,7 @@ button.calendar-day{appearance:none}
 .calendar-mission.battle{background:rgba(255,226,114,.08);border-color:rgba(255,226,114,.25);color:#ffe272}.calendar-mission.war{background:rgba(255,77,79,.09);border-color:rgba(255,77,79,.28);color:#ff9d9d}
 .mission-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.mission-actions .button{padding:9px 12px;font-size:var(--fs-data)}
 .mission-hero-line{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.mission-hero-title{font-size:var(--fs-title);font-weight:900;margin:6px 0 4px}.mission-meta{font-size:var(--fs-data);color:var(--muted)}
-.platoon-modal{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 28px)}.platoon-modal .dialog-card{max-height:calc(100dvh - 28px);overflow:auto;-webkit-overflow-scrolling:touch}.platoon-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.platoon-form-grid label{margin-top:0}.platoon-roster-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}.platoon-roster-check{display:flex;gap:7px;align-items:center;border:1px solid var(--line);background:#101914;border-radius:10px;padding:8px;font-size:var(--fs-data)}.platoon-roster-check input{width:auto;margin:0}.platoon-results-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:var(--fs-data)}.platoon-results-table th,.platoon-results-table td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:left}.platoon-results-table th{color:var(--muted);font-size:var(--fs-data);text-transform:uppercase;letter-spacing:.06em}.platoon-file-list{font-size:var(--fs-data);color:var(--muted);margin-top:8px}.platoon-notice{font-size:var(--fs-data);color:var(--muted);padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#101914;margin-top:10px}
+.platoon-modal{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 28px)}.platoon-modal .dialog-card{max-height:calc(100dvh - 28px);overflow:auto;-webkit-overflow-scrolling:touch}.platoon-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.platoon-form-grid label{margin-top:0}.platoon-roster-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}.platoon-roster-check{display:flex;gap:7px;align-items:center;border:1px solid var(--line);background:#101914;border-radius:10px;padding:8px;font-size:var(--fs-data)}.platoon-roster-check input{width:auto;margin:0}.platoon-results-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:var(--fs-data)}.platoon-results-table.gr-import-review td:nth-child(2),.platoon-results-table.gr-import-review th:nth-child(2){min-width:8.5rem}.gr-import-match{min-width:8.2rem;max-width:12rem;width:100%}.platoon-results-table th,.platoon-results-table td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:left}.platoon-results-table th{color:var(--muted);font-size:var(--fs-data);text-transform:uppercase;letter-spacing:.06em}.platoon-file-list{font-size:var(--fs-data);color:var(--muted);margin-top:8px}.platoon-notice{font-size:var(--fs-data);color:var(--muted);padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#101914;margin-top:10px}
 .platoon-role{font-size:var(--fs-data);font-weight:900;letter-spacing:.07em;text-transform:uppercase;padding:3px 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}.platoon-role.chief{color:var(--accent);border-color:rgba(184,234,104,.30)}.platoon-role.co_chief{color:#7edbff;border-color:rgba(126,219,255,.28)}
 @media(max-width:700px){.platoon-command-actions{margin-top:12px}.platoon-form-grid{grid-template-columns:1fr}.platoon-roster-checks{grid-template-columns:1fr 1fr}.calendar-day{min-height:46px}.calendar-mission{font-size:var(--fs-data)}}
 
@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=235">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=239">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -4058,22 +4058,126 @@ function openMissionImport(id){
   const p=loadPlatoonLocal(),m=(p.missions||[]).find(x=>x.id===id);if(!m)return;
   const roster=(p.members||[]).filter(x=>x.status!=='inactive');
   const d=platoonDialog(`<div class="dialog-head"><div><div class="eyebrow">MISSION RESULTS IMPORT</div><h2 style="margin:5px 0 0">${safeText(m.title||m.locationName)}</h2></div><button class="icon-button" type="button" onclick="closePlatoonDialog()">✕</button></div>
-    <div class="platoon-notice">Upload the 18Birdies results screen. Review and correct before saving.</div>
-    <label class="upload-zone" style="cursor:pointer"><strong>Add results screenshots</strong><span>Gross · Net · Finish · Points</span><input id="platoonImportFiles" type="file" accept="image/*" multiple></label>
-    <div id="platoonImportFileList" class="platoon-file-list"></div><div id="platoonImportOutput"></div>
-    <div class="dialog-actions sticky-actions"><button class="button secondary" type="button" onclick="closePlatoonDialog()">Cancel</button><button class="button primary" id="parsePlatoonResultsBtn" type="button">Parse Results</button></div>`);
+    <div class="platoon-import-setup">
+      <div class="platoon-notice">Upload the 18Birdies results screen. Review and correct before saving. Guests can be linked from the Match menu.</div>
+      <label class="upload-zone" style="cursor:pointer"><strong>Add results screenshots</strong><span>Gross · Net · Finish · Points</span><input id="platoonImportFiles" type="file" accept="image/*" multiple></label>
+      <div id="platoonImportFileList" class="platoon-file-list"></div>
+    </div>
+    <div id="platoonImportOutput"></div>
+    <div class="dialog-actions sticky-actions platoon-import-parse-actions"><button class="button secondary" type="button" onclick="closePlatoonDialog()">Cancel</button><button class="button primary" id="parsePlatoonResultsBtn" type="button">Parse Results</button></div>`);
   const input=d.querySelector('#platoonImportFiles'),list=d.querySelector('#platoonImportFileList'),out=d.querySelector('#platoonImportOutput'),btn=d.querySelector('#parsePlatoonResultsBtn');
+  const setImportReviewMode=on=>{
+    d.classList.toggle('is-import-review',!!on);
+    if(!on)out.innerHTML='';
+  };
   input.onchange=()=>{list.textContent=[...input.files].map(f=>f.name).join(' · ')};
   const numOrNull=v=>{const t=String(v??'').trim();if(t===''||t==='—')return null;const n=Number(t);return Number.isFinite(n)?n:null};
+  const normKey=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
+  const guestPoolOf=()=>typeof window.grGuestPoolOf==='function'?window.grGuestPoolOf(p):[];
+  const missionGuestsOf=()=>typeof window.grGuestsOf==='function'?window.grGuestsOf(m):(Array.isArray(m.guests)?m.guests:[]);
+  const findGuestHit=raw=>{
+    const key=normKey(raw);if(!key)return null;
+    return guestPoolOf().find(g=>normKey(g.name)===key||(g.aliases||[]).some(a=>normKey(a)===key))||null;
+  };
+  const memberLabel=x=>{
+    if(typeof window.grMemberLabel==='function')return window.grMemberLabel(x);
+    return String(x?.displayName||x?.name||'').trim()||'Player';
+  };
+  // Flat <option> list (no optgroup) — iOS Safari often hides grouped options.
+  const matchSelectHtml=playerName=>{
+    const hit=typeof window.grCanonicalMember==='function'?window.grCanonicalMember(p,playerName):null;
+    const gHit=!hit?findGuestHit(playerName):null;
+    const mgHit=(!hit&&!gHit)?missionGuestsOf().find(g=>normKey(g)===normKey(playerName)):null;
+    const memberOpts=roster.map(x=>`<option value="member:${safeText(x.id)}" ${hit?.id===x.id?'selected':''}>${safeText(memberLabel(x))}</option>`).join('');
+    const pool=guestPoolOf();
+    const guestOpts=pool.map(g=>`<option value="guest:${safeText(g.id)}" ${gHit&&gHit.id===g.id?'selected':''}>Guest · ${safeText(g.name)}</option>`).join('');
+    const missionOnly=missionGuestsOf().filter(name=>!pool.some(g=>normKey(g.name)===normKey(name)));
+    const missionOpts=missionOnly.map(name=>`<option value="guestname:${safeText(name)}" ${mgHit&&normKey(mgHit)===normKey(name)?'selected':''}>Guest · ${safeText(name)}</option>`).join('');
+    const unmatched=!hit&&!gHit&&!mgHit;
+    return `<div class="gr-import-match-cell">
+      <select data-match class="gr-import-match">
+        <option value="">— Choose —</option>
+        ${memberOpts||'<option value="" disabled>No cadets</option>'}
+        ${guestOpts}${missionOpts}
+        <option value="__add_guest__">＋ Tag as guest…</option>
+      </select>
+      <button type="button" class="button secondary gr-import-tag-guest" data-tag-guest ${unmatched?'':'hidden'}>Tag guest</button>
+    </div>`;
+  };
+  const rebuildMatchSelectOptions=sel=>{
+    if(!sel)return;
+    const prev=sel.value;
+    const typed=String(sel.closest('tr')?.querySelector('[data-name]')?.value||'').trim();
+    const hit=typeof window.grCanonicalMember==='function'?window.grCanonicalMember(p,typed):null;
+    const gHit=!hit?findGuestHit(typed):null;
+    const mgHit=(!hit&&!gHit)?missionGuestsOf().find(g=>normKey(g)===normKey(typed)):null;
+    const pool=guestPoolOf();
+    const missionOnly=missionGuestsOf().filter(name=>!pool.some(g=>normKey(g.name)===normKey(name)));
+    const opts=[];
+    opts.push(`<option value="">— Choose —</option>`);
+    for(const x of roster)opts.push(`<option value="member:${safeText(x.id)}" ${hit?.id===x.id?'selected':''}>${safeText(memberLabel(x))}</option>`);
+    for(const g of pool)opts.push(`<option value="guest:${safeText(g.id)}" ${gHit&&gHit.id===g.id?'selected':''}>Guest · ${safeText(g.name)}</option>`);
+    for(const name of missionOnly)opts.push(`<option value="guestname:${safeText(name)}" ${mgHit&&normKey(mgHit)===normKey(name)?'selected':''}>Guest · ${safeText(name)}</option>`);
+    opts.push(`<option value="__add_guest__">＋ Tag as guest…</option>`);
+    sel.innerHTML=opts.join('');
+    if(prev&&[...sel.options].some(o=>o.value===prev))sel.value=prev;
+    const btn=sel.closest('.gr-import-match-cell')?.querySelector('[data-tag-guest]');
+    if(btn)btn.hidden=!!(sel.value&&sel.value!=='__add_guest__');
+  };
+  const refreshGuestMatchOptions=()=>{
+    out.querySelectorAll('[data-match]').forEach(rebuildMatchSelectOptions);
+  };
+  const tagRowAsGuest=(sel,suggested)=>{
+    if(!sel)return;
+    const name=prompt('Guest name',suggested||'');
+    if(!name||!String(name).trim()){sel.value='';rebuildMatchSelectOptions(sel);return}
+    const clean=String(name).trim();
+    const aliases=suggested&&normKey(suggested)!==normKey(clean)?[suggested]:[];
+    const g=typeof window.grUpsertGuestPool==='function'
+      ? window.grUpsertGuestPool(p,clean,{aliases})
+      : {id:'gst-'+Date.now(),name:clean};
+    const cur=missionGuestsOf();
+    if(!cur.some(x=>normKey(x)===normKey(g.name||clean))){
+      m.guests=[...cur,g.name||clean];
+    }
+    refreshGuestMatchOptions();
+    sel.value=`guest:${g.id}`;
+    if(![...sel.options].some(o=>o.value===sel.value))sel.value=`guestname:${g.name||clean}`;
+    const btn=sel.closest('.gr-import-match-cell')?.querySelector('[data-tag-guest]');
+    if(btn)btn.hidden=true;
+  };
+  const resolveMatchRow=tr=>{
+    const raw=tr.querySelector('[data-match]')?.value||'';
+    const typed=String(tr.querySelector('[data-name]')?.value||'').trim();
+    if(!raw||raw==='__add_guest__')return {ok:false,name:typed,isGuest:false,member:null};
+    if(raw.startsWith('member:')){
+      const member=roster.find(x=>x.id===raw.slice(7));
+      if(!member)return {ok:false,name:typed,isGuest:false,member:null};
+      return {ok:true,name:memberLabel(member),isGuest:false,member};
+    }
+    if(raw.startsWith('guest:')){
+      const g=guestPoolOf().find(x=>String(x.id)===String(raw.slice(6)));
+      const name=String(g?.name||typed||'').trim();
+      return name?{ok:true,name,isGuest:true,member:null}:{ok:false,name:typed,isGuest:true,member:null};
+    }
+    if(raw.startsWith('guestname:')){
+      const name=String(raw.slice(10)||typed||'').trim();
+      return name?{ok:true,name,isGuest:true,member:null}:{ok:false,name:typed,isGuest:true,member:null};
+    }
+    // Legacy bare member id (older markup)
+    const member=roster.find(x=>x.id===raw);
+    if(member)return {ok:true,name:memberLabel(member),isGuest:false,member};
+    return {ok:false,name:typed,isGuest:false,member:null};
+  };
   const collectReviewed=()=>{
     const reviewed=[];
+    const guestNames=[];
     for(const tr of out.querySelectorAll('tr[data-import-row]')){
-      const memberId=tr.querySelector('[data-match]')?.value||'';
-      const member=roster.find(x=>x.id===memberId);
-      const name=member?.name||String(tr.querySelector('[data-name]')?.value||'').trim();
-      if(!name)continue;
+      const resolved=resolveMatchRow(tr);
+      if(!resolved.ok||!resolved.name)continue;
+      if(resolved.isGuest)guestNames.push(resolved.name);
       const payload={
-        player_name:name,
+        player_name:resolved.name,
         handicap:numOrNull(tr.querySelector('[data-hcp]')?.value),
         gross:numOrNull(tr.querySelector('[data-gross]')?.value),
         net:numOrNull(tr.querySelector('[data-net]')?.value),
@@ -4085,19 +4189,19 @@ function openMissionImport(id){
         ? window.grNormalizeOfficialResultRow(payload)
         : payload);
     }
-    return reviewed;
+    return {reviewed,guestNames};
   };
   const saveReviewed=()=>{
     const unmatched=[...out.querySelectorAll('tr[data-import-row]')].filter(tr=>{
       const name=String(tr.querySelector('[data-name]')?.value||'').trim();
       const match=tr.querySelector('[data-match]')?.value||'';
-      return name&&!match;
+      return name&&(!match||match==='__add_guest__'||!resolveMatchRow(tr).ok);
     });
     if(unmatched.length){
-      alert(`Link every player to the roster before saving (${unmatched.length} still unmatched). If someone is a guest, add them in Setup first or skip that row.`);
+      alert(`Link every player before saving (${unmatched.length} still unmatched). Use Match → Guests or “Add as guest…”.`);
       return;
     }
-    const rows=collectReviewed();
+    const {reviewed:rows,guestNames}=collectReviewed();
     if(!rows.length){alert('Keep at least one player row before saving.');return}
     if(typeof window.grWouldDuplicateOfficialImport==='function'&&window.grWouldDuplicateOfficialImport(m,rows)){
       if(!confirm('These results match an import already saved for this Mission. Save again anyway?'))return;
@@ -4110,15 +4214,28 @@ function openMissionImport(id){
     }else{m.results=rows;m.status='completed'}
     // Remember confirmed aliases from Match column when the typed name differs.
     for(const tr of out.querySelectorAll('tr[data-import-row]')){
-      const memberId=tr.querySelector('[data-match]')?.value||'';
+      const resolved=resolveMatchRow(tr);
       const typed=String(tr.querySelector('[data-name]')?.value||'').trim();
-      const member=(p.members||[]).find(x=>x.id===memberId);
-      if(!member||!typed)continue;
-      const aliases=Array.isArray(member.aliases)?member.aliases:[];
-      if(typed.toLowerCase()!==String(member.name||'').toLowerCase()&&!aliases.some(a=>String(a).toLowerCase()===typed.toLowerCase())){
-        member.aliases=[...aliases,typed];
-        member.nickname=member.aliases.join(', ');
+      if(!resolved.member||!typed)continue;
+      const aliases=Array.isArray(resolved.member.aliases)?resolved.member.aliases:[];
+      if(typed.toLowerCase()!==String(resolved.member.name||'').toLowerCase()&&!aliases.some(a=>String(a).toLowerCase()===typed.toLowerCase())){
+        resolved.member.aliases=[...aliases,typed];
+        resolved.member.nickname=resolved.member.aliases.join(', ');
       }
+    }
+    // Persist guests onto the mission + guest pool so next import can match them.
+    const prevGuests=missionGuestsOf();
+    const mergedGuests=[...new Set([...prevGuests,...guestNames].map(g=>String(g||'').trim()).filter(Boolean))];
+    m.guests=mergedGuests;
+    const cleanNotes=String(m.notes||'').replace(/\n?\[\[GR_GUESTS:[\s\S]*?\]\]/g,'').trim();
+    m.notes=mergedGuests.length?`${cleanNotes}${cleanNotes?'\n':''}[[GR_GUESTS:${JSON.stringify(mergedGuests)}]]`:cleanNotes;
+    for(const name of guestNames){
+      const typedRow=[...out.querySelectorAll('tr[data-import-row]')].find(tr=>{
+        const r=resolveMatchRow(tr);return r.isGuest&&normKey(r.name)===normKey(name);
+      });
+      const typed=String(typedRow?.querySelector('[data-name]')?.value||'').trim();
+      const aliases=typed&&normKey(typed)!==normKey(name)?[typed]:[];
+      if(typeof window.grUpsertGuestPool==='function')window.grUpsertGuestPool(p,name,{aliases});
     }
     savePlatoonLocal(p);d.close();
   };
@@ -4132,15 +4249,43 @@ function openMissionImport(id){
         const norm=typeof window.grNormalizeOfficialResultRow==='function'?window.grNormalizeOfficialResultRow(r):r;
         return {...r,...norm};
       });
+      setImportReviewMode(true);
       out.innerHTML=`<div class="platoon-notice">Confidence ${Math.round(100*(parsed.confidence||0))}%${(parsed.warnings||[]).length?` · ${safeText(parsed.warnings.join(' · '))}`:''}</div>
         <div class="eyebrow" style="margin-top:10px">REVIEW BEFORE SAVE</div>
-        <table class="platoon-results-table gr-import-review"><thead><tr><th>Player</th><th>Match</th><th>HCP</th><th>Gross</th><th>Net</th><th>Pos</th><th>Pts</th><th>Eagles</th></tr></thead><tbody>${rows.map((r,i)=>{
-          const hit=typeof window.grCanonicalMember==='function'?window.grCanonicalMember(p,r.player_name):null;
-          return `<tr data-import-row="${i}"><td><input data-name value="${safeText(r.player_name||'')}"></td><td><select data-match><option value="">—</option>${roster.map(x=>`<option value="${safeText(x.id)}" ${hit?.id===x.id?'selected':''}>${safeText(x.name)}</option>`).join('')}</select></td><td><input data-hcp inputmode="decimal" value="${r.handicap??''}"></td><td><input data-gross inputmode="decimal" value="${r.gross??''}"></td><td><input data-net inputmode="decimal" value="${r.net??''}"></td><td><input data-pos inputmode="numeric" value="${r.finish_position??''}"></td><td><input data-pts inputmode="decimal" value="${r.raw_points??''}"></td><td><input data-eagles inputmode="numeric" value="${r.eagle_count??''}"></td></tr>`;
-        }).join('')}</tbody></table>
+        <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Match each score to a Cadet, or tap <strong>Tag guest</strong> for visitors (also in the Match menu as “＋ Tag as guest…”).</p>
+        <div class="gr-import-review-wrap"><table class="platoon-results-table gr-import-review"><thead><tr><th>Player</th><th>Match</th><th>HCP</th><th>Gross</th><th>Net</th><th>Pos</th><th>Pts</th><th>Eagles</th></tr></thead><tbody>${rows.map((r,i)=>
+          `<tr data-import-row="${i}"><td><input data-name value="${safeText(r.player_name||'')}"></td><td>${matchSelectHtml(r.player_name||'')}</td><td><input data-hcp inputmode="decimal" value="${r.handicap??''}"></td><td><input data-gross inputmode="decimal" value="${r.gross??''}"></td><td><input data-net inputmode="decimal" value="${r.net??''}"></td><td><input data-pos inputmode="numeric" value="${r.finish_position??''}"></td><td><input data-pts inputmode="decimal" value="${r.raw_points??''}"></td><td><input data-eagles inputmode="numeric" value="${r.eagle_count??''}"></td></tr>`
+        ).join('')}</tbody></table></div>
         <div class="dialog-actions sticky-actions"><button class="button secondary" id="discardParsedMissionResults" type="button">Discard</button><button class="button primary" id="saveParsedMissionResults" type="button">Save Official Results</button></div>`;
-      out.querySelector('#discardParsedMissionResults').onclick=()=>{out.innerHTML=''};
+      // Scroll the dialog card to the review block so Match rows aren't stuck off-screen.
+      queueMicrotask(()=>{
+        const card=d.querySelector('.dialog-card');
+        const anchor=out.querySelector('.eyebrow');
+        try{anchor?.scrollIntoView({block:'start',behavior:'smooth'})}catch{}
+        if(card)card.scrollTop=Math.max(0,(anchor?.offsetTop||0)-8);
+      });
+      out.querySelector('#discardParsedMissionResults').onclick=()=>{setImportReviewMode(false)};
       out.querySelector('#saveParsedMissionResults').onclick=saveReviewed;
+      out.querySelectorAll('[data-match]').forEach(sel=>{
+        sel.addEventListener('change',()=>{
+          const btn=sel.closest('.gr-import-match-cell')?.querySelector('[data-tag-guest]');
+          if(sel.value==='__add_guest__'){
+            const suggested=String(sel.closest('tr')?.querySelector('[data-name]')?.value||'').trim();
+            tagRowAsGuest(sel,suggested);
+            return;
+          }
+          if(btn)btn.hidden=!!(sel.value&&sel.value!=='__add_guest__');
+        });
+      });
+      out.querySelectorAll('[data-tag-guest]').forEach(btn=>{
+        btn.addEventListener('click',e=>{
+          e.preventDefault();
+          const cell=btn.closest('.gr-import-match-cell');
+          const sel=cell?.querySelector('[data-match]');
+          const suggested=String(btn.closest('tr')?.querySelector('[data-name]')?.value||'').trim();
+          tagRowAsGuest(sel,suggested);
+        });
+      });
     }catch(e){out.innerHTML=`<div class="platoon-notice" style="border-color:rgba(255,77,79,.35);color:#ffadad">${safeText(e.message||String(e))}</div>`}finally{btn.disabled=false;btn.textContent='Parse Results'}
   };
 }
@@ -6369,10 +6514,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=235"></script>
-  <script src="platoon-mission-core.js?v=235"></script>
-  <script src="platoon-hq-records.js?v=235"></script>
-  <script src="platoons-v15-real.js?v=235"></script>
+  <script src="platoon-recap-shared.js?v=239"></script>
+  <script src="platoon-mission-core.js?v=239"></script>
+  <script src="platoon-hq-records.js?v=239"></script>
+  <script src="platoons-v15-real.js?v=239"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>
