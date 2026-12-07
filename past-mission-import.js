@@ -586,10 +586,51 @@ async function openImport(){
         const story=d.querySelector('#grPastStory')?.value.trim()||'';
         const guestList=[...new Set(guests.map(g=>String(g||'').trim()).filter(Boolean))];
         const photos=(typeof window.grCleanMissionPhotos==='function'?window.grCleanMissionPhotos(missionPhotos):missionPhotos.slice(0,photoMax));
-        const fp=typeof window.grResultsFingerprint==='function'?window.grResultsFingerprint(savedRows):'';
-        const already=(p.missions||[]).find(m=>m&&m.type!=='war'&&m.status==='completed'&&String(m.date||'')===String(date||'')&&fp&&typeof window.grResultsFingerprint==='function'&&window.grResultsFingerprint(m.results||[])===fp);
+        const outingKey=typeof window.grComputeOutingKey==='function'
+          ? window.grComputeOutingKey(date,savedRows)
+          : (typeof window.grResultsFingerprint==='function'?`${date}|${window.grResultsFingerprint(savedRows)}`:'');
+        const already=(p.missions||[]).find(m=>{
+          if(!m||m.type==='war'||m.status!=='completed')return false;
+          if(outingKey&&typeof window.grOutingKeyOf==='function'&&window.grOutingKeyOf(m)===outingKey)return true;
+          return !!(outingKey&&String(m.date||'')===String(date||'')&&typeof window.grResultsFingerprint==='function'
+            &&`${date}|${window.grResultsFingerprint(m.results||[])}`===outingKey);
+        });
         if(already){
-          return alert(`This round already exists as “${already.title||'Mission'}” on ${date}. Open that Mission instead of importing again.`);
+          // Same outing — refresh keeper in place instead of creating a twin Mission.
+          already.title=title||already.title;
+          already.teeTime=teeTime||already.teeTime;
+          already.courseId=courseId||already.courseId;
+          already.locationName=locationName||already.locationName;
+          already.format=format||already.format;
+          already.results=savedRows;
+          already.league_points=leaguePoints;
+          already.photos=photos;
+          already.guests=guestList;
+          if(story)already.recap_note=story;
+          if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,already);
+          if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(already,p);
+          let createdCount=0,linkedCount=0;
+          if(typeof window.grClaimAndPersistMissionRounds==='function'){
+            const claim=await window.grClaimAndPersistMissionRounds(p,{missionId:already.id});
+            createdCount=Number(claim?.created?.length||0)||0;
+            linkedCount=Number(claim?.linked||0)||0;
+          }
+          const createBtn=out.querySelector('#grPastCreate');createBtn.disabled=true;createBtn.textContent='Saving…';
+          try{
+            await Promise.resolve(window.savePlatoonLocal(p));
+            if(session!==pastImportSession)return;
+            close();
+            setTimeout(()=>{if(typeof window.render==='function')window.render();else location.reload()},50);
+            const bits=[`Updated existing Mission: ${already.title||title}`];
+            if(createdCount)bits.push(`Added ${createdCount} personal round${createdCount===1?'':'s'} from your totals.`);
+            else if(linkedCount)bits.push(`Linked your existing personal round to this Mission.`);
+            alert(bits.join('\n'));
+          }catch(e){
+            if(session!==pastImportSession)return;
+            createBtn.disabled=false;createBtn.textContent='Create Completed Mission';
+            alert(e?.message||String(e));
+          }
+          return;
         }
         const built=typeof window.grBuildCompletedMissionFromImport==='function'
           ? window.grBuildCompletedMissionFromImport({id:uid(),date,teeTime,courseId,locationName,title,format,notes:story,recap_note:story,participants,guests:guestList,results:savedRows,photos,league_points:leaguePoints})
@@ -606,6 +647,7 @@ async function openImport(){
         mission.photos=photos;
         if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,mission);
         else{p.missions=p.missions||[];p.missions.push(mission)}
+        if(typeof window.grNormalizePlatoonMissions==='function')window.grNormalizePlatoonMissions(p);
         if(typeof window.grWriteMissionPhotosSide==='function')window.grWriteMissionPhotosSide(p,mission.id,photos);
         // Seeds from totals (and hole detail when present) → personal Rounds for the signed-in member.
         // Scope the claim to THIS mission only — claiming the whole Platoon made the alert say "36 rounds".
