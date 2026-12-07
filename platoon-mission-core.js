@@ -149,7 +149,9 @@ function dedupeOfficialResults(rows,p=null){
 
 /** Cup missions with identical date + results fingerprint collapse to one credit. */
 function uniqueCupMissions(p){
-  const complete=(p?.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed');
+  const complete=(p?.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed')
+    .slice()
+    .sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.id||'').localeCompare(String(b.id||'')));
   const cup=complete.filter(countsForLeaguePoints);
   const seen=new Set();
   const out=[];
@@ -160,6 +162,105 @@ function uniqueCupMissions(p){
     out.push(m);
   }
   return out;
+}
+
+/**
+ * Walk every completed Mission upload, clean duplicate player rows, exclude
+ * identical date+results copies from the cup, then rebuild My Time Points
+ * from scratch (sum of raw_points ÷ rounds played).
+ */
+function auditAndRepairMyTimeCup(p){
+  if(!p||typeof p!=='object')return {ok:false,error:'No platoon'};
+  p.missions=Array.isArray(p.missions)?p.missions:[];
+  const before=myTimePointsStandings(p);
+  let repairedRows=0;
+  let excludedDupes=0;
+  let restoredKeepers=0;
+  const missionNotes=[];
+
+  for(const m of p.missions){
+    if(!m||m.type==='war'||m.status!=='completed')continue;
+    const beforeCount=Array.isArray(m.results)?m.results.length:0;
+    const cleaned=dedupeOfficialResults(m.results||[],p);
+    if(cleaned.length!==beforeCount)repairedRows+=Math.max(0,beforeCount-cleaned.length);
+    m.results=cleaned;
+  }
+
+  const completed=p.missions
+    .filter(m=>m&&m.type!=='war'&&m.status==='completed')
+    .slice()
+    .sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.id||'').localeCompare(String(b.id||'')));
+  const keepers=new Map();
+  for(const m of completed){
+    const fp=resultsFingerprint(m.results||[]);
+    if(!fp){
+      missionNotes.push({id:m.id,title:m.title,date:m.date,cup:countsForLeaguePoints(m),players:0,note:'no-results'});
+      continue;
+    }
+    const key=`${String(m.date||'')}|${fp}`;
+    if(!keepers.has(key)){
+      keepers.set(key,m.id);
+      if(/\[\[GR_CUP_DUP:/.test(String(m.notes||''))){
+        m.notes=String(m.notes||'').replace(/\n?\[\[GR_CUP_DUP:[^\]]*\]\]/g,'').trim();
+        if(m.league_points===false){m.league_points=true;restoredKeepers++}
+      }
+      const players=dedupeOfficialResults(m.results||[],p).map(r=>{
+        const mem=canon(p,r.player_name)||(r.hole_detail_canonical_id
+          ?(p.members||[]).find(x=>String(x.id)===String(r.hole_detail_canonical_id)):null);
+        return {
+          player:mem?.name||r.player_name,
+          memberId:mem?.id||null,
+          pts:Number(r.raw_points||0)||0
+        };
+      }).filter(x=>x.memberId);
+      missionNotes.push({
+        id:m.id,title:m.title||'Mission',date:m.date,course:m.locationName||'',
+        cup:true,players:players.length,points:players,role:'keeper'
+      });
+      continue;
+    }
+    // Identical upload already counting — keep the Mission visible but out of the cup.
+    const keepId=keepers.get(key);
+    if(m.league_points!==false)excludedDupes++;
+    m.league_points=false;
+    if(!/\[\[GR_CUP_DUP:/.test(String(m.notes||''))){
+      m.notes=`${String(m.notes||'').trim()}${m.notes?'\n':''}[[GR_CUP_DUP:${keepId}]]`;
+    }
+    missionNotes.push({
+      id:m.id,title:m.title||'Mission',date:m.date,course:m.locationName||'',
+      cup:false,players:0,points:[],role:'duplicate',keeps:keepId
+    });
+  }
+
+  const after=myTimePointsStandings(p);
+  const pack=rows=>(rows||[]).map(r=>({
+    id:r.id,name:r.name,played:Number(r.played||0),totalPoints:Number(r.totalPoints||0),avg:Number(r.points||0)
+  }));
+  const beforeMap=new Map(pack(before.rows).map(r=>[r.id,r]));
+  const deltas=pack(after.rows).map(r=>{
+    const prev=beforeMap.get(r.id)||{played:0,totalPoints:0,avg:0};
+    return {
+      ...r,
+      playedDelta:r.played-prev.played,
+      pointsDelta:r.totalPoints-prev.totalPoints
+    };
+  });
+  const changed=repairedRows>0||excludedDupes>0||restoredKeepers>0
+    ||deltas.some(d=>d.playedDelta||d.pointsDelta);
+  return {
+    ok:true,
+    changed,
+    repairedRows,
+    excludedDupes,
+    restoredKeepers,
+    cupRounds:after.cupRounds,
+    complete:after.complete,
+    missions:missionNotes,
+    players:deltas,
+    before:pack(before.rows),
+    after:pack(after.rows),
+    platoon:p
+  };
 }
 
 /**
@@ -885,6 +986,7 @@ window.grNormalizeOfficialResultRow=normalizeOfficialResultRow;
 window.grNormalizeOfficialResults=normalizeOfficialResults;
 window.grDedupeOfficialResults=dedupeOfficialResults;
 window.grUniqueCupMissions=uniqueCupMissions;
+window.grAuditAndRepairMyTimeCup=auditAndRepairMyTimeCup;
 window.grHydrateMissingOfficialNets=hydrateMissingOfficialNets;
 window.grPrepareMissionDraft=prepareMissionDraft;
 window.grUpsertMission=upsertMission;
