@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=243">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=244">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -6218,16 +6218,17 @@ async function persistClaimedMissionRounds(created){
 }
 
 /** Claim this member's Mission hole scorecards into personal Rounds and persist. */
-async function claimAndPersistMissionRounds(p,{currentMemberId=null}={}){
+async function claimAndPersistMissionRounds(p,{currentMemberId=null,missionId=null,missionIds=null}={}){
   if(!p||typeof window.grClaimMissionScorecardsIntoPersonalDb!=='function')return {claimed:0};
   if(missionClaimBusy)return {claimed:0,skipped:'busy'};
   missionClaimBusy=true;
   try{
-    const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{currentMemberId});
+    const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{currentMemberId,missionId,missionIds});
     if(claim?.claimed&&typeof writePlatoonLocal==='function'){
       try{writePlatoonLocal(p)}catch{}
     }
     let persist={saved:0};
+    // Prefer newly created rows; otherwise persist only this claim batch (scoped seeds).
     const toPersist=(claim?.created?.length?claim.created:null)||(claim?.seeds||[]).filter(x=>x?.parsed);
     if(toPersist.length){
       persist=await persistClaimedMissionRounds(toPersist);
@@ -6590,10 +6591,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=243"></script>
-  <script src="platoon-mission-core.js?v=243"></script>
-  <script src="platoon-hq-records.js?v=243"></script>
-  <script src="platoons-v15-real.js?v=243"></script>
+  <script src="platoon-recap-shared.js?v=244"></script>
+  <script src="platoon-mission-core.js?v=244"></script>
+  <script src="platoon-hq-records.js?v=244"></script>
+  <script src="platoons-v15-real.js?v=244"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>
