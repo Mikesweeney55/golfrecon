@@ -424,17 +424,24 @@ function resolveCurrentPlatoonMemberId(p){
  * Server save_state fans seeds out to every linked member's cloud Rounds.
  * Limited totals (gross/net/points) are enough; hole detail is optional enrichment.
  * Never overwrites richer personal data — fills blanks only.
+ * Pass missionId / missionIds to claim only those Missions (past-import alerts).
  */
-function claimMissionScorecardsIntoPersonalDb(p,{currentMemberId=null}={}){
-  if(typeof window.grMergeMissionSeedIntoPersonal!=='function')return {claimed:0,seeds:[],created:[]};
+function claimMissionScorecardsIntoPersonalDb(p,{currentMemberId=null,missionId=null,missionIds=null}={}){
+  if(typeof window.grMergeMissionSeedIntoPersonal!=='function')return {claimed:0,seeds:[],created:[],linked:0};
   hydrateAllScorecardSeeds(p);
   const selfId=currentMemberId||resolveCurrentPlatoonMemberId(p);
-  if(!selfId)return {claimed:0,skipped:'no-member',seeds:[],created:[]};
-  let claimed=0;
+  if(!selfId)return {claimed:0,skipped:'no-member',seeds:[],created:[],linked:0};
+  const only=new Set(
+    (Array.isArray(missionIds)?missionIds:[])
+      .concat(missionId!=null&&missionId!==''?[missionId]:[])
+      .map(x=>String(x))
+  );
+  let claimed=0,linked=0;
   const seeds=[];
   const created=[];
   for(const m of (p?.missions||[])){
     if(m?.type==='war')continue;
+    if(only.size&&!only.has(String(m.id)))continue;
     for(const r of (m.results||[])){
       const seed=r.scorecard_seed;if(!seed?.fingerprint)continue;
       if(String(seed.member_id)!==String(selfId))continue;
@@ -442,13 +449,14 @@ function claimMissionScorecardsIntoPersonalDb(p,{currentMemberId=null}={}){
       if(out?.claimed||out?.merged){
         claimed++;
         if(out.roundId)r.personal_round_id=String(out.roundId);
-        const item={seed,roundId:out.roundId||null,parsed:out.parsed||null};
+        const item={seed,roundId:out.roundId||null,parsed:out.parsed||null,created:!!out.created,linked:!!out.linked};
         seeds.push(item);
         if(out.created&&out.parsed)created.push({seed,parsed:out.parsed,roundId:out.roundId});
+        else if(out.linked||!out.created)linked++;
       }
     }
   }
-  return {claimed,memberId:selfId,seeds,created};
+  return {claimed,linked,memberId:selfId,seeds,created};
 }
 
 /**

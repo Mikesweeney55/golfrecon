@@ -601,14 +601,17 @@ async function openImport(){
         else{p.missions=p.missions||[];p.missions.push(mission)}
         if(typeof window.grWriteMissionPhotosSide==='function')window.grWriteMissionPhotosSide(p,mission.id,photos);
         // Seeds from totals (and hole detail when present) → personal Rounds for the signed-in member.
+        // Scope the claim to THIS mission only — claiming the whole Platoon made the alert say "36 rounds".
         if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(mission,p);
-        let claimed=0;
+        let createdCount=0,linkedCount=0;
         if(typeof window.grClaimAndPersistMissionRounds==='function'){
-          const claim=await window.grClaimAndPersistMissionRounds(p);
-          claimed=Number(claim?.claimed||0)||0;
+          const claim=await window.grClaimAndPersistMissionRounds(p,{missionId:mission.id});
+          createdCount=Number(claim?.created?.length||0)||0;
+          linkedCount=Number(claim?.linked||0)||0;
         }else if(typeof window.grClaimMissionScorecardsIntoPersonalDb==='function'){
-          const claim=window.grClaimMissionScorecardsIntoPersonalDb(p);
-          claimed=Number(claim?.claimed||0)||0;
+          const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{missionId:mission.id});
+          createdCount=Number(claim?.created?.length||0)||0;
+          linkedCount=Number(claim?.linked||0)||0;
         }
         const createBtn=out.querySelector('#grPastCreate');createBtn.disabled=true;createBtn.textContent='Saving…';
         try{
@@ -617,7 +620,11 @@ async function openImport(){
           close();
           setTimeout(()=>{if(typeof window.render==='function')window.render();else location.reload()},50);
           const holePlayers=(mission.results||[]).filter(r=>Array.isArray(r.holes)&&r.holes.length).length;
-          alert(`Created completed Mission: ${title}${holePlayers?`\nHole-by-hole saved for ${holePlayers} player${holePlayers===1?'':'s'}.`:''}${claimed?`\nAdded ${claimed} personal round${claimed===1?'':'s'} from Mission totals (fills blanks only).`:''}`);
+          const bits=[`Created completed Mission: ${title}`];
+          if(holePlayers)bits.push(`Hole-by-hole saved for ${holePlayers} player${holePlayers===1?'':'s'}.`);
+          if(createdCount)bits.push(`Added ${createdCount} personal round${createdCount===1?'':'s'} from your totals (you can fill hole details later).`);
+          else if(linkedCount)bits.push(`Linked your existing personal round to this Mission.`);
+          alert(bits.join('\n'));
         }catch(e){
           if(session!==pastImportSession)return;
           p.missions=p.missions.filter(x=>x.id!==mission.id);
