@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=238">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=239">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -4083,58 +4083,68 @@ function openMissionImport(id){
     if(typeof window.grMemberLabel==='function')return window.grMemberLabel(x);
     return String(x?.displayName||x?.name||'').trim()||'Player';
   };
+  // Flat <option> list (no optgroup) — iOS Safari often hides grouped options.
   const matchSelectHtml=playerName=>{
     const hit=typeof window.grCanonicalMember==='function'?window.grCanonicalMember(p,playerName):null;
     const gHit=!hit?findGuestHit(playerName):null;
     const mgHit=(!hit&&!gHit)?missionGuestsOf().find(g=>normKey(g)===normKey(playerName)):null;
     const memberOpts=roster.map(x=>`<option value="member:${safeText(x.id)}" ${hit?.id===x.id?'selected':''}>${safeText(memberLabel(x))}</option>`).join('');
     const pool=guestPoolOf();
-    const guestOpts=pool.map(g=>`<option value="guest:${safeText(g.id)}" ${gHit&&gHit.id===g.id?'selected':''}>${safeText(g.name)} (Guest)</option>`).join('');
+    const guestOpts=pool.map(g=>`<option value="guest:${safeText(g.id)}" ${gHit&&gHit.id===g.id?'selected':''}>Guest · ${safeText(g.name)}</option>`).join('');
     const missionOnly=missionGuestsOf().filter(name=>!pool.some(g=>normKey(g.name)===normKey(name)));
-    const missionOpts=missionOnly.map(name=>`<option value="guestname:${safeText(name)}" ${mgHit&&normKey(mgHit)===normKey(name)?'selected':''}>${safeText(name)} (Guest)</option>`).join('');
-    const guestBlock=guestOpts||missionOpts
-      ? `${guestOpts}${missionOpts}`
-      : `<option value="" disabled>No guests yet — use Add as guest</option>`;
-    return `<select data-match class="gr-import-match">
-      <option value="">—</option>
-      <optgroup label="Cadets">${memberOpts||'<option value="" disabled>No cadets</option>'}</optgroup>
-      <optgroup label="Guests">${guestBlock}</optgroup>
-      <option value="__add_guest__">➕ Add as guest…</option>
-    </select>`;
+    const missionOpts=missionOnly.map(name=>`<option value="guestname:${safeText(name)}" ${mgHit&&normKey(mgHit)===normKey(name)?'selected':''}>Guest · ${safeText(name)}</option>`).join('');
+    const unmatched=!hit&&!gHit&&!mgHit;
+    return `<div class="gr-import-match-cell">
+      <select data-match class="gr-import-match">
+        <option value="">— Choose —</option>
+        ${memberOpts||'<option value="" disabled>No cadets</option>'}
+        ${guestOpts}${missionOpts}
+        <option value="__add_guest__">＋ Tag as guest…</option>
+      </select>
+      <button type="button" class="button secondary gr-import-tag-guest" data-tag-guest ${unmatched?'':'hidden'}>Tag guest</button>
+    </div>`;
   };
-  const refreshGuestMatchOptions=()=>{
+  const rebuildMatchSelectOptions=sel=>{
+    if(!sel)return;
+    const prev=sel.value;
+    const typed=String(sel.closest('tr')?.querySelector('[data-name]')?.value||'').trim();
+    const hit=typeof window.grCanonicalMember==='function'?window.grCanonicalMember(p,typed):null;
+    const gHit=!hit?findGuestHit(typed):null;
+    const mgHit=(!hit&&!gHit)?missionGuestsOf().find(g=>normKey(g)===normKey(typed)):null;
     const pool=guestPoolOf();
     const missionOnly=missionGuestsOf().filter(name=>!pool.some(g=>normKey(g.name)===normKey(name)));
-    out.querySelectorAll('[data-match]').forEach(sel=>{
-      const prev=sel.value;
-      let og=sel.querySelector('optgroup[label="Guests"]');
-      if(!og){
-        og=document.createElement('optgroup');
-        og.label='Guests';
-        const addOpt=[...sel.options].find(o=>o.value==='__add_guest__');
-        sel.insertBefore(og,addOpt||null);
-      }
-      og.innerHTML='';
-      if(!pool.length&&!missionOnly.length){
-        const empty=document.createElement('option');
-        empty.value='';empty.disabled=true;empty.textContent='No guests yet — use Add as guest';
-        og.appendChild(empty);
-      }else{
-        for(const g of pool){
-          const o=document.createElement('option');
-          o.value=`guest:${g.id}`;
-          o.textContent=`${g.name} (Guest)`;
-          og.appendChild(o);
-        }
-        for(const name of missionOnly){
-          const o=document.createElement('option');
-          o.value=`guestname:${name}`;
-          o.textContent=`${name} (Guest)`;
-          og.appendChild(o);
-        }
-      }
-      if(prev&&[...sel.options].some(o=>o.value===prev))sel.value=prev;
-    });
+    const opts=[];
+    opts.push(`<option value="">— Choose —</option>`);
+    for(const x of roster)opts.push(`<option value="member:${safeText(x.id)}" ${hit?.id===x.id?'selected':''}>${safeText(memberLabel(x))}</option>`);
+    for(const g of pool)opts.push(`<option value="guest:${safeText(g.id)}" ${gHit&&gHit.id===g.id?'selected':''}>Guest · ${safeText(g.name)}</option>`);
+    for(const name of missionOnly)opts.push(`<option value="guestname:${safeText(name)}" ${mgHit&&normKey(mgHit)===normKey(name)?'selected':''}>Guest · ${safeText(name)}</option>`);
+    opts.push(`<option value="__add_guest__">＋ Tag as guest…</option>`);
+    sel.innerHTML=opts.join('');
+    if(prev&&[...sel.options].some(o=>o.value===prev))sel.value=prev;
+    const btn=sel.closest('.gr-import-match-cell')?.querySelector('[data-tag-guest]');
+    if(btn)btn.hidden=!!(sel.value&&sel.value!=='__add_guest__');
+  };
+  const refreshGuestMatchOptions=()=>{
+    out.querySelectorAll('[data-match]').forEach(rebuildMatchSelectOptions);
+  };
+  const tagRowAsGuest=(sel,suggested)=>{
+    if(!sel)return;
+    const name=prompt('Guest name',suggested||'');
+    if(!name||!String(name).trim()){sel.value='';rebuildMatchSelectOptions(sel);return}
+    const clean=String(name).trim();
+    const aliases=suggested&&normKey(suggested)!==normKey(clean)?[suggested]:[];
+    const g=typeof window.grUpsertGuestPool==='function'
+      ? window.grUpsertGuestPool(p,clean,{aliases})
+      : {id:'gst-'+Date.now(),name:clean};
+    const cur=missionGuestsOf();
+    if(!cur.some(x=>normKey(x)===normKey(g.name||clean))){
+      m.guests=[...cur,g.name||clean];
+    }
+    refreshGuestMatchOptions();
+    sel.value=`guest:${g.id}`;
+    if(![...sel.options].some(o=>o.value===sel.value))sel.value=`guestname:${g.name||clean}`;
+    const btn=sel.closest('.gr-import-match-cell')?.querySelector('[data-tag-guest]');
+    if(btn)btn.hidden=true;
   };
   const resolveMatchRow=tr=>{
     const raw=tr.querySelector('[data-match]')?.value||'';
@@ -4242,7 +4252,7 @@ function openMissionImport(id){
       setImportReviewMode(true);
       out.innerHTML=`<div class="platoon-notice">Confidence ${Math.round(100*(parsed.confidence||0))}%${(parsed.warnings||[]).length?` · ${safeText(parsed.warnings.join(' · '))}`:''}</div>
         <div class="eyebrow" style="margin-top:10px">REVIEW BEFORE SAVE</div>
-        <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Scroll to match every player. Use <strong>Add as guest…</strong> for anyone not on the Cadet list.</p>
+        <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Match each score to a Cadet, or tap <strong>Tag guest</strong> for visitors (also in the Match menu as “＋ Tag as guest…”).</p>
         <div class="gr-import-review-wrap"><table class="platoon-results-table gr-import-review"><thead><tr><th>Player</th><th>Match</th><th>HCP</th><th>Gross</th><th>Net</th><th>Pos</th><th>Pts</th><th>Eagles</th></tr></thead><tbody>${rows.map((r,i)=>
           `<tr data-import-row="${i}"><td><input data-name value="${safeText(r.player_name||'')}"></td><td>${matchSelectHtml(r.player_name||'')}</td><td><input data-hcp inputmode="decimal" value="${r.handicap??''}"></td><td><input data-gross inputmode="decimal" value="${r.gross??''}"></td><td><input data-net inputmode="decimal" value="${r.net??''}"></td><td><input data-pos inputmode="numeric" value="${r.finish_position??''}"></td><td><input data-pts inputmode="decimal" value="${r.raw_points??''}"></td><td><input data-eagles inputmode="numeric" value="${r.eagle_count??''}"></td></tr>`
         ).join('')}</tbody></table></div>
@@ -4258,24 +4268,22 @@ function openMissionImport(id){
       out.querySelector('#saveParsedMissionResults').onclick=saveReviewed;
       out.querySelectorAll('[data-match]').forEach(sel=>{
         sel.addEventListener('change',()=>{
-          if(sel.value!=='__add_guest__')return;
-          const tr=sel.closest('tr[data-import-row]');
-          const suggested=String(tr?.querySelector('[data-name]')?.value||'').trim();
-          const name=prompt('Guest name',suggested||'');
-          if(!name||!String(name).trim()){sel.value='';return}
-          const clean=String(name).trim();
-          const aliases=suggested&&normKey(suggested)!==normKey(clean)?[suggested]:[];
-          const g=typeof window.grUpsertGuestPool==='function'
-            ? window.grUpsertGuestPool(p,clean,{aliases})
-            : {id:'gst-'+Date.now(),name:clean};
-          // Keep them on this mission immediately so Match stays filled if they re-open edit.
-          const cur=missionGuestsOf();
-          if(!cur.some(x=>normKey(x)===normKey(g.name||clean))){
-            m.guests=[...cur,g.name||clean];
+          const btn=sel.closest('.gr-import-match-cell')?.querySelector('[data-tag-guest]');
+          if(sel.value==='__add_guest__'){
+            const suggested=String(sel.closest('tr')?.querySelector('[data-name]')?.value||'').trim();
+            tagRowAsGuest(sel,suggested);
+            return;
           }
-          refreshGuestMatchOptions();
-          sel.value=`guest:${g.id}`;
-          if(![...sel.options].some(o=>o.value===sel.value))sel.value=`guestname:${g.name||clean}`;
+          if(btn)btn.hidden=!!(sel.value&&sel.value!=='__add_guest__');
+        });
+      });
+      out.querySelectorAll('[data-tag-guest]').forEach(btn=>{
+        btn.addEventListener('click',e=>{
+          e.preventDefault();
+          const cell=btn.closest('.gr-import-match-cell');
+          const sel=cell?.querySelector('[data-match]');
+          const suggested=String(btn.closest('tr')?.querySelector('[data-name]')?.value||'').trim();
+          tagRowAsGuest(sel,suggested);
         });
       });
     }catch(e){out.innerHTML=`<div class="platoon-notice" style="border-color:rgba(255,77,79,.35);color:#ffadad">${safeText(e.message||String(e))}</div>`}finally{btn.disabled=false;btn.textContent='Parse Results'}
@@ -6506,10 +6514,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=238"></script>
-  <script src="platoon-mission-core.js?v=238"></script>
-  <script src="platoon-hq-records.js?v=238"></script>
-  <script src="platoons-v15-real.js?v=238"></script>
+  <script src="platoon-recap-shared.js?v=239"></script>
+  <script src="platoon-mission-core.js?v=239"></script>
+  <script src="platoon-hq-records.js?v=239"></script>
+  <script src="platoons-v15-real.js?v=239"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>

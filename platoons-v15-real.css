@@ -93,6 +93,15 @@ dialog.platoon-modal[open] .dialog-card,
   bottom:0;
   z-index:8;
 }
+.gr-import-match-cell{display:grid;gap:6px;min-width:8.5rem}
+.gr-import-tag-guest{
+  padding:7px 8px!important;font-size:var(--fs-data)!important;font-weight:850!important;
+  white-space:nowrap;width:100%;
+}
+.gr-import-match{min-width:8.2rem;max-width:100%;width:100%}
+@media(max-width:700px){
+  .gr-import-match-cell{min-width:7.5rem}
+}
 .gr-hq-edit-row .gr-date-quick{margin-top:4px}
 .gr-hq-edit-row .gr-mission-select,
 .gr-hq-edit-row .gr-datetime{width:100%}
