@@ -339,8 +339,9 @@ function repairDoubledMissionTotals(mission,{fixFormat=true}={}){
 
 /**
  * Attach claimable scorecard seeds onto mission result rows (for personal DB merge).
- * Only hole-by-hole scorecards become personal Rounds. Totals-only leaderboard rows
- * stay on the Mission — seeding them caused the blank/160/scrub patch spiral.
+ * Hole-by-hole scorecards are preferred. Totals-only leaderboard rows still seed a
+ * limited personal Round (gross/net) so the signed-in member can open Rounds and
+ * fill hole detail later — never seed absurd totals (≥120 with no holes).
  */
 function attachScorecardSeeds(mission,p){
   if(!mission||!Array.isArray(mission.results))return mission;
@@ -353,12 +354,16 @@ function attachScorecardSeeds(mission,p){
     const holes=Array.isArray(r.holes)?cleanHoles(r.holes):[];
     const priorHoles=Array.isArray(r.scorecard_seed?.holes)?cleanHoles(r.scorecard_seed.holes):[];
     const mergedHoles=holes.length?holes:priorHoles;
-    // No hole scores → no personal Round seed (Mission standings still show totals).
-    if(!mergedHoles.length){
-      delete r.scorecard_seed;
-      continue;
+    const gross=finite(r.gross)?Number(r.gross):null;
+    const net=finite(r.net)?Number(r.net):null;
+    const pts=finite(r.raw_points)?Number(r.raw_points):null;
+    const limited=!mergedHoles.length;
+    if(limited){
+      // Need at least one usable total; skip blank / absurd leaderboard rows.
+      if(gross==null&&net==null&&pts==null){delete r.scorecard_seed;continue}
+      if(gross!=null&&gross>=120){delete r.scorecard_seed;continue}
     }
-    const scoreKey=finite(r.gross)?Number(r.gross):(finite(r.net)?Number(r.net):(finite(r.raw_points)?Number(r.raw_points):''));
+    const scoreKey=gross!=null?gross:(net!=null?net:(pts!=null?pts:''));
     const next={
       member_id:member.id,
       member_name:(typeof window.grMemberLabel==='function'?window.grMemberLabel(member):null)||member.name||r.player_name,
@@ -367,12 +372,12 @@ function attachScorecardSeeds(mission,p){
       date:mission.date||'',
       course_name:cleanCourse(mission.locationName||''),
       course_id:mission.courseId||'',
-      gross:finite(r.gross)?Number(r.gross):null,
-      net:finite(r.net)?Number(r.net):null,
-      raw_points:finite(r.raw_points)?Number(r.raw_points):null,
+      gross,
+      net,
+      raw_points:pts,
       finish_position:finite(r.finish_position)?Number(r.finish_position):null,
       holes:mergedHoles,
-      limited:false,
+      limited,
       source:'mission_import',
       fingerprint:missionRoundFingerprint(mission,member.id,scoreKey),
       updated_at:new Date().toISOString()
@@ -815,6 +820,8 @@ function stampOfficialImport(mission,rows,opts={}){
   if(!set.ok)return set;
   mission.notes=setImportFpNotes(mission.notes||'',resultsFingerprint(rows));
   mission.notes=setLiveNotes(mission.notes,false);
+  // Seed personal Round claim (totals or holes) for the signed-in member.
+  if(opts.platoon)attachScorecardSeeds(mission,opts.platoon);
   return {ok:true,mission};
 }
 

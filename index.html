@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=239">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=240">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -4237,7 +4237,26 @@ function openMissionImport(id){
       const aliases=typed&&normKey(typed)!==normKey(name)?[typed]:[];
       if(typeof window.grUpsertGuestPool==='function')window.grUpsertGuestPool(p,name,{aliases});
     }
+    if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(m,p);
     savePlatoonLocal(p);d.close();
+    // Pull this member's Mission totals into personal Rounds (hole detail can be filled later).
+    Promise.resolve().then(async()=>{
+      try{
+        let claimed=0;
+        if(typeof claimAndPersistMissionRounds==='function'){
+          const claim=await claimAndPersistMissionRounds(p);
+          claimed=Number(claim?.claimed||0)||0;
+        }else if(typeof window.grClaimMissionScorecardsIntoPersonalDb==='function'){
+          const claim=window.grClaimMissionScorecardsIntoPersonalDb(p);
+          claimed=Number(claim?.claimed||0)||0;
+          if(claimed&&typeof writePlatoonLocal==='function')writePlatoonLocal(p);
+        }
+        if(claimed&&typeof render==='function')render();
+        if(claimed){
+          try{alert(`Saved Mission results.\nAdded ${claimed} personal round${claimed===1?'':'s'} from your totals — open Rounds to fill hole details.`)}catch{}
+        }
+      }catch(e){console.warn('Mission → Rounds claim after import failed',e)}
+    });
   };
   btn.onclick=async()=>{
     const files=[...input.files];if(!files.length){out.innerHTML='<div class="platoon-notice">Add at least one screenshot.</div>';return}
@@ -6065,9 +6084,15 @@ function tagRoundFromMissionSeed(round,seed){
 function mergeMissionSeedIntoPersonal(seed,resultRow){
   if(!seed||typeof db==='undefined'||!Array.isArray(db.rounds))return {claimed:false};
   try{
-    // Hole scores required — totals-only Mission rows stay on the Mission, not in Rounds.
     const hasHoles=Array.isArray(seed.holes)&&seed.holes.some(h=>h&&Number.isFinite(Number(h.score)));
-    if(!hasHoles||seed.limited)return {claimed:false,skipped:'totals-only'};
+    const hasTotals=Number.isFinite(Number(seed.gross))||Number.isFinite(Number(seed.net));
+    // Totals-only Mission rows still create a personal Round (limited) so the
+    // member can open Rounds and add hole detail later. Refuse empty / absurd shells.
+    if(!hasHoles){
+      if(!hasTotals)return {claimed:false,skipped:'empty'};
+      if(Number.isFinite(Number(seed.gross))&&Number(seed.gross)>=120)return {claimed:false,skipped:'corrupt-total'};
+      seed={...seed,limited:true};
+    }
     const fakeParsed=missionSeedToParsed(seed);
     let existing=findPersonalRoundForMissionSeed(seed);
     let created=false;
@@ -6514,10 +6539,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=239"></script>
-  <script src="platoon-mission-core.js?v=239"></script>
-  <script src="platoon-hq-records.js?v=239"></script>
-  <script src="platoons-v15-real.js?v=239"></script>
+  <script src="platoon-recap-shared.js?v=240"></script>
+  <script src="platoon-mission-core.js?v=240"></script>
+  <script src="platoon-hq-records.js?v=240"></script>
+  <script src="platoons-v15-real.js?v=240"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>

@@ -232,24 +232,31 @@ assert(friday.results[0].net===70, 'readOnlyMission does not mutate official res
 const badReopen = w.grReopenMissionDraft(p, friday.id);
 assert(!badReopen.ok, 'completed mission cannot reopen to draft');
 
-/* Totals-only Mission rows do NOT seed personal Rounds (stability cut) */
+/* Totals-only Mission rows seed LIMITED personal Rounds (fill hole detail later) */
 const limitedMission = {
   id:'mission-limited-totals',title:'Totals Only',date:'2026-05-01',
   type:'battle',status:'completed',locationName:'MyTime Masters',
   participants:['chief','sully'],
   results:[
-    {player_name:'Mike Sweeney',net:91,raw_points:18,finish_position:3},
-    {player_name:'Ryan Sweeney',net:87,raw_points:24,finish_position:2},
-    {player_name:'Nobody',net:null,gross:null,raw_points:null}
+    {player_name:'Mike Sweeney',gross:95,net:91,raw_points:18,finish_position:3},
+    {player_name:'Ryan Sweeney',gross:93,net:87,raw_points:24,finish_position:2},
+    {player_name:'Nobody',net:null,gross:null,raw_points:null},
+    {player_name:'Mike Sweeney',gross:160,net:140,raw_points:0,finish_position:9} // absurd — skipped
   ]
 };
 const limitedPlatoon = {id:'t',name:'My Time',members,missions:[structuredClone(limitedMission)]};
+// Fix the absurd row to a different name so canon can match Mike once only for the good row
+limitedPlatoon.missions[0].results[3].player_name='Absurd Totals';
 w.grAttachScorecardSeeds(limitedPlatoon.missions[0], limitedPlatoon);
-assert(!limitedPlatoon.missions[0].results[0].scorecard_seed, 'no seed for totals-only Mike');
-assert(!limitedPlatoon.missions[0].results[1].scorecard_seed, 'no seed for totals-only Sully');
+assert(!!limitedPlatoon.missions[0].results[0].scorecard_seed?.fingerprint
+  && limitedPlatoon.missions[0].results[0].scorecard_seed.limited===true
+  && limitedPlatoon.missions[0].results[0].scorecard_seed.gross===95, 'limited seed for totals-only Mike');
+assert(!!limitedPlatoon.missions[0].results[1].scorecard_seed?.fingerprint
+  && limitedPlatoon.missions[0].results[1].scorecard_seed.limited===true, 'limited seed for totals-only Sully');
 assert(!limitedPlatoon.missions[0].results[2].scorecard_seed, 'no seed when result has no totals');
+assert(!limitedPlatoon.missions[0].results[3].scorecard_seed, 'no seed for absurd totals-only gross');
 const ensured = w.grEnsurePlatoonScorecardSeeds(limitedPlatoon);
-assert(ensured.seeded===0, 'ensurePlatoonScorecardSeeds skips totals-only');
+assert(ensured.seeded===2, 'ensurePlatoonScorecardSeeds counts limited totals seeds');
 
 /* Hole-by-hole Mission rows still get claimable seeds */
 const holeMission = {
