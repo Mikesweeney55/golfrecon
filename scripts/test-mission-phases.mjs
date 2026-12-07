@@ -294,19 +294,28 @@ assert(mikeCup?.played===1 && mikeCup?.totalPoints===16, 'Mike gets 1 round / 16
 assert(kevinCup?.played===1 && kevinCup?.totalPoints===8, 'Kevin gets 1 round / 8 pts despite duplicate mission');
 assert(cup.cupRounds===1, 'uniqueCupMissions collapses identical date+results');
 
-/* Persist repair: walk all uploads, strip dup rows, mark twin Missions out of cup */
+/* Persist repair: walk all uploads, strip dup rows, remove twin Missions */
 const repairPlatoon = {id:'t',name:'My Time',members,missions:[structuredClone(dupResultsMission),structuredClone(dupTwin)]};
 const audit = w.grAuditAndRepairMyTimeCup(repairPlatoon);
 assert(audit?.ok===true, 'cup audit returns ok');
 assert(audit.repairedRows>=1, 'audit removes duplicate Mike rows');
-assert(audit.excludedDupes===1, 'audit excludes identical twin Mission from cup');
+assert(audit.removedDupes===1, 'audit removes identical twin Mission');
+assert(repairPlatoon.missions.length===1, 'only one Fridged Final remains after repair');
 assert(repairPlatoon.missions[0].results.length===2, 'keeper Mission keeps one row per player');
-assert(repairPlatoon.missions[1].league_points===false, 'twin Mission marked league_points=false');
-assert(/\[\[GR_CUP_DUP:/.test(String(repairPlatoon.missions[1].notes||'')), 'twin Mission stamped GR_CUP_DUP');
+assert(repairPlatoon.missions[0].id==='mission-dup-rows', 'keeper Mission kept');
 const afterRepair = w.grMyTimePointsStandings(repairPlatoon);
 assert(afterRepair.cupRounds===1, 'rebuilt cup still counts one round');
 assert(afterRepair.rows.find(r=>r.id==='chief')?.totalPoints===16, 'Mike rebuilt to 16 pts');
 assert(afterRepair.rows.find(r=>r.id==='cunny')?.totalPoints===8, 'Kevin rebuilt to 8 pts');
+/* Fingerprint stable across mission ids so personal Rounds don't double-claim */
+const fpA = repairPlatoon.missions[0];
+w.grAttachScorecardSeeds(fpA, repairPlatoon);
+const seedA = fpA.results.find(r=>r.player_name==='Mike Sweeney'||r.player_name==='Mike S.')?.scorecard_seed
+  || fpA.results[0].scorecard_seed;
+const twinClone = structuredClone(fpA); twinClone.id='mission-other-id';
+w.grAttachScorecardSeeds(twinClone, repairPlatoon);
+const seedB = twinClone.results[0].scorecard_seed;
+assert(!!seedA?.fingerprint && seedA.fingerprint===seedB.fingerprint, 'mission round fingerprint ignores mission id');
 /* Second pass is idempotent */
 const audit2 = w.grAuditAndRepairMyTimeCup(repairPlatoon);
 assert(audit2?.changed===false, 'second cup audit makes no further changes');

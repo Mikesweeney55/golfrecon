@@ -164,10 +164,35 @@ function uniqueCupMissions(p){
   return out;
 }
 
+function isCupDuplicateMission(m){
+  return !!(m&&m.type!=='war'&&(/\[\[GR_CUP_DUP:/.test(String(m.notes||''))||m.cup_duplicate===true));
+}
+
+/** Fold photos / guests from a twin Mission into the keeper before removal. */
+function mergeMissionTwinIntoKeeper(keeper,twin){
+  if(!keeper||!twin)return keeper;
+  const keepPhotos=Array.isArray(keeper.photos)?keeper.photos.slice():[];
+  const twinPhotos=Array.isArray(twin.photos)?twin.photos:[];
+  for(const ph of twinPhotos){
+    if(!ph?.dataUrl)continue;
+    if(keepPhotos.some(x=>x&&x.dataUrl===ph.dataUrl))continue;
+    if(keepPhotos.length>=3)break;
+    keepPhotos.push(ph);
+  }
+  keeper.photos=keepPhotos;
+  const keepGuests=new Set([...(Array.isArray(keeper.guests)?keeper.guests:[]),...(Array.isArray(twin.guests)?twin.guests:[])].map(g=>String(g||'').trim()).filter(Boolean));
+  if(keepGuests.size)keeper.guests=[...keepGuests];
+  if(!String(keeper.recap_note||'').trim()&&String(twin.recap_note||'').trim())keeper.recap_note=twin.recap_note;
+  if((!Array.isArray(keeper.results)||!keeper.results.length)&&Array.isArray(twin.results)&&twin.results.length){
+    keeper.results=dedupeOfficialResults(twin.results);
+  }
+  return keeper;
+}
+
 /**
- * Walk every completed Mission upload, clean duplicate player rows, exclude
- * identical date+results copies from the cup, then rebuild My Time Points
- * from scratch (sum of raw_points ÷ rounds played).
+ * Walk every completed Mission upload, clean duplicate player rows, remove
+ * identical date+results copies from the Platoon (so Fridged Final isn't listed
+ * twice), then rebuild My Time Points from scratch (sum of raw_points ÷ rounds).
  */
 function auditAndRepairMyTimeCup(p){
   if(!p||typeof p!=='object')return {ok:false,error:'No platoon'};
@@ -175,8 +200,10 @@ function auditAndRepairMyTimeCup(p){
   const before=myTimePointsStandings(p);
   let repairedRows=0;
   let excludedDupes=0;
+  let removedDupes=0;
   let restoredKeepers=0;
   const missionNotes=[];
+  const removeIds=new Set();
 
   for(const m of p.missions){
     if(!m||m.type==='war'||m.status!=='completed')continue;
@@ -191,6 +218,7 @@ function auditAndRepairMyTimeCup(p){
     .slice()
     .sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.id||'').localeCompare(String(b.id||'')));
   const keepers=new Map();
+  const keeperById=new Map();
   for(const m of completed){
     const fp=resultsFingerprint(m.results||[]);
     if(!fp){
@@ -200,10 +228,12 @@ function auditAndRepairMyTimeCup(p){
     const key=`${String(m.date||'')}|${fp}`;
     if(!keepers.has(key)){
       keepers.set(key,m.id);
+      keeperById.set(m.id,m);
       if(/\[\[GR_CUP_DUP:/.test(String(m.notes||''))){
         m.notes=String(m.notes||'').replace(/\n?\[\[GR_CUP_DUP:[^\]]*\]\]/g,'').trim();
         if(m.league_points===false){m.league_points=true;restoredKeepers++}
       }
+      delete m.cup_duplicate;
       const players=dedupeOfficialResults(m.results||[],p).map(r=>{
         const mem=canon(p,r.player_name)||(r.hole_detail_canonical_id
           ?(p.members||[]).find(x=>String(x.id)===String(r.hole_detail_canonical_id)):null);
@@ -219,17 +249,22 @@ function auditAndRepairMyTimeCup(p){
       });
       continue;
     }
-    // Identical upload already counting — keep the Mission visible but out of the cup.
+    // Identical upload — fold into keeper and drop the twin so the clubhouse shows one card.
     const keepId=keepers.get(key);
-    if(m.league_points!==false)excludedDupes++;
-    m.league_points=false;
-    if(!/\[\[GR_CUP_DUP:/.test(String(m.notes||''))){
-      m.notes=`${String(m.notes||'').trim()}${m.notes?'\n':''}[[GR_CUP_DUP:${keepId}]]`;
-    }
+    const keeper=keeperById.get(keepId)||p.missions.find(x=>x&&String(x.id)===String(keepId));
+    if(keeper)mergeMissionTwinIntoKeeper(keeper,m);
+    if(m.league_points!==false||!isCupDuplicateMission(m))excludedDupes++;
+    removeIds.add(m.id);
     missionNotes.push({
       id:m.id,title:m.title||'Mission',date:m.date,course:m.locationName||'',
-      cup:false,players:0,points:[],role:'duplicate',keeps:keepId
+      cup:false,players:0,points:[],role:'removed',keeps:keepId
     });
+  }
+
+  if(removeIds.size){
+    const beforeLen=p.missions.length;
+    p.missions=p.missions.filter(m=>!m||!removeIds.has(m.id));
+    removedDupes=Math.max(0,beforeLen-p.missions.length);
   }
 
   const after=myTimePointsStandings(p);
@@ -245,13 +280,14 @@ function auditAndRepairMyTimeCup(p){
       pointsDelta:r.totalPoints-prev.totalPoints
     };
   });
-  const changed=repairedRows>0||excludedDupes>0||restoredKeepers>0
+  const changed=repairedRows>0||excludedDupes>0||removedDupes>0||restoredKeepers>0
     ||deltas.some(d=>d.playedDelta||d.pointsDelta);
   return {
     ok:true,
     changed,
     repairedRows,
     excludedDupes,
+    removedDupes,
     restoredKeepers,
     cupRounds:after.cupRounds,
     complete:after.complete,
@@ -407,9 +443,9 @@ function mergeHoleDetailsOntoOfficial(lockedResults,groups,p){
   return {ok:saved>0,saved,results:locked};
 }
 
+/** Stable across twin Mission copies — never include mission.id or the same round claims twice. */
 function missionRoundFingerprint(mission,memberId,gross){
   return [
-    String(mission?.id||''),
     String(memberId||''),
     String(mission?.date||''),
     String(mission?.locationName||'').trim().toLowerCase(),
@@ -583,6 +619,7 @@ function claimMissionScorecardsIntoPersonalDb(p,{currentMemberId=null,missionId=
   const created=[];
   for(const m of (p?.missions||[])){
     if(m?.type==='war')continue;
+    if(isCupDuplicateMission(m))continue;
     if(only.size&&!only.has(String(m.id)))continue;
     for(const r of (m.results||[])){
       const seed=r.scorecard_seed;if(!seed?.fingerprint)continue;
@@ -986,6 +1023,7 @@ window.grNormalizeOfficialResultRow=normalizeOfficialResultRow;
 window.grNormalizeOfficialResults=normalizeOfficialResults;
 window.grDedupeOfficialResults=dedupeOfficialResults;
 window.grUniqueCupMissions=uniqueCupMissions;
+window.grIsCupDuplicateMission=isCupDuplicateMission;
 window.grAuditAndRepairMyTimeCup=auditAndRepairMyTimeCup;
 window.grHydrateMissingOfficialNets=hydrateMissingOfficialNets;
 window.grPrepareMissionDraft=prepareMissionDraft;

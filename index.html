@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=246">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=247">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -6128,6 +6128,59 @@ function tagRoundFromMissionSeed(round,seed){
   return round;
 }
 
+/** Collapse twin Mission → personal Rounds (same date/course/score from duplicate uploads). */
+function collapseDuplicateMissionPersonalRounds(){
+  if(typeof db==='undefined'||!Array.isArray(db?.rounds)||!db.rounds.length)return {removed:0};
+  const missionish=r=>!!(
+    r?.missionFingerprint||r?.missionId||r?.mission_id||r?.limitedFromMission
+    ||/mission/i.test(String(r?.source||''))||r?.sourceKey&&String(r.sourceKey).startsWith('mission:')
+  );
+  const keyOf=r=>{
+    const date=String(r?.date||'');
+    if(!date)return '';
+    const course=String(r?.courseId||'').trim().toLowerCase()
+      ||String(r?.courseName||r?.course_name||'').trim().toLowerCase();
+    const gross=Number.isFinite(Number(r?.gross))?Number(r.gross):'';
+    const net=Number.isFinite(Number(r?.net))?Number(r.net):'';
+    return `${date}|${course}|${gross}|${net}`;
+  };
+  const groups=new Map();
+  for(const r of db.rounds){
+    if(!missionish(r))continue;
+    const key=keyOf(r);
+    if(!key||key==='|||')continue;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(r);
+  }
+  const drop=new Set();
+  for(const list of groups.values()){
+    if(list.length<2)continue;
+    list.sort((a,b)=>{
+      const ah=typeof roundHasHoleScores==='function'&&roundHasHoleScores(a)?1:0;
+      const bh=typeof roundHasHoleScores==='function'&&roundHasHoleScores(b)?1:0;
+      if(bh!==ah)return bh-ah;
+      const as=a.supabaseImportId?1:0,bs=b.supabaseImportId?1:0;
+      if(bs!==as)return bs-as;
+      return String(a.createdAt||a.id||'').localeCompare(String(b.createdAt||b.id||''));
+    });
+    const keep=list[0];
+    for(let i=1;i<list.length;i++){
+      const twin=list[i];
+      if(keep.net==null&&twin.net!=null)keep.net=twin.net;
+      if(keep.gross==null&&twin.gross!=null)keep.gross=twin.gross;
+      if(!keep.missionFingerprint&&twin.missionFingerprint)keep.missionFingerprint=twin.missionFingerprint;
+      if(!keep.missionId&&twin.missionId)keep.missionId=twin.missionId;
+      if(!keep.missionTitle&&twin.missionTitle)keep.missionTitle=twin.missionTitle;
+      drop.add(twin.id);
+    }
+  }
+  if(!drop.size)return {removed:0};
+  db.rounds=db.rounds.filter(r=>!drop.has(r.id));
+  try{if(typeof saveDbLocal==='function')saveDbLocal()}catch(e){console.warn('mission round collapse save',e)}
+  return {removed:drop.size};
+}
+window.grCollapseDuplicateMissionPersonalRounds=collapseDuplicateMissionPersonalRounds;
+
 /** Merge a mission scorecard seed into this device's personal rounds (blanks-only).
  * Round-first works too: if you already imported a personal scorecard for that
  * date/course/gross, this tags it to the Mission instead of creating a second row.
@@ -6226,6 +6279,7 @@ async function claimAndPersistMissionRounds(p,{currentMemberId=null,missionId=nu
   if(missionClaimBusy)return {claimed:0,skipped:'busy'};
   missionClaimBusy=true;
   try{
+    try{collapseDuplicateMissionPersonalRounds()}catch(e){console.warn('pre-claim round collapse',e)}
     const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{currentMemberId,missionId,missionIds});
     if(claim?.claimed&&typeof writePlatoonLocal==='function'){
       try{writePlatoonLocal(p)}catch{}
@@ -6595,9 +6649,9 @@ initializeAuth();
 
 </script>
   <script src="platoon-recap-shared.js?v=245"></script>
-  <script src="platoon-mission-core.js?v=246"></script>
+  <script src="platoon-mission-core.js?v=247"></script>
   <script src="platoon-hq-records.js?v=245"></script>
-  <script src="platoons-v15-real.js?v=246"></script>
+  <script src="platoons-v15-real.js?v=247"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>

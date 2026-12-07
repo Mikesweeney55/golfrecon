@@ -71,7 +71,7 @@ window.grWireTeeTimeWheel=wireTeeTimeWheel;
 function isoDate(y,m,d){return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
 function calendarView(){
   const p=loadPlatoonLocal(),cur=monthStart(),y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();
-  const missions=(p.missions||[]).filter(x=>x.type!=='war'&&x.date),map={};
+  const missions=(p.missions||[]).filter(x=>x.type!=='war'&&x.date&&!(typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(x))),map={};
   missions.forEach(x=>{const d=new Date(x.date+'T12:00:00');if(d.getFullYear()===y&&d.getMonth()===m)(map[d.getDate()]||=[]).push(x)});
   let cells='';
   for(let i=0;i<first;i++)cells+='<div class="gr-cal-pad" aria-hidden="true"></div>';
@@ -806,6 +806,7 @@ function runMyTimeCupRepair(p,{push=true}={}){
           cupRounds:audit.cupRounds,
           repairedRows:audit.repairedRows,
           excludedDupes:audit.excludedDupes,
+          removedDupes:audit.removedDupes,
           players:audit.players
         });
         // Persist without nested render (groupsV15 already rendering).
@@ -813,6 +814,11 @@ function runMyTimeCupRepair(p,{push=true}={}){
         if(push&&typeof queuePlatoonServerSave==='function'){
           try{queuePlatoonServerSave(p)}catch(e){console.warn('cup repair push',e)}
         }
+        try{
+          if(typeof window.grCollapseDuplicateMissionPersonalRounds==='function'){
+            window.grCollapseDuplicateMissionPersonalRounds();
+          }
+        }catch(e){console.warn('mission personal-round collapse',e)}
       }
     }
     return audit;
@@ -844,7 +850,8 @@ function groupsV15(){
   }
   // Recompute My Time Points from every completed Mission upload (fixes double-counts).
   runMyTimeCupRepair(p,{push:true});
-  const missions=(p.missions||[]).filter(m=>m.type!=='war'),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
+  const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
+  const missions=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
   const upcoming=standalone.filter(m=>m.status!=='completed').sort((a,b)=>{
     const ad=String(a.date||'9999'),bd=String(b.date||'9999');
     if(ad!==bd)return ad.localeCompare(bd);
