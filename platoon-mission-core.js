@@ -420,7 +420,8 @@ function resolveCurrentPlatoonMemberId(p){
 
 /**
  * Claim matching mission scorecard seeds into the signed-in user's personal db.rounds.
- * Only the current member's seeds are claimed — never the whole league into one phone.
+ * Local claim is still self-only (never dump the whole field onto one phone).
+ * Server save_state fans seeds out to every linked member's cloud Rounds.
  * Limited totals (gross/net/points) are enough; hole detail is optional enrichment.
  * Never overwrites richer personal data — fills blanks only.
  */

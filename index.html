@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=240">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=241">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -4253,7 +4253,7 @@ function openMissionImport(id){
         }
         if(claimed&&typeof render==='function')render();
         if(claimed){
-          try{alert(`Saved Mission results.\nAdded ${claimed} personal round${claimed===1?'':'s'} from your totals — open Rounds to fill hole details.`)}catch{}
+          try{alert(`Saved Mission results.\nYour totals are in Rounds (fill hole details anytime). Linked Platoon members get their personal rounds on the next sync.`)}catch{}
         }
       }catch(e){console.warn('Mission → Rounds claim after import failed',e)}
     });
@@ -6002,8 +6002,15 @@ function missionSeedSignature(seed){
 function findPersonalRoundForMissionSeed(seed){
   if(!seed||typeof db==='undefined'||!Array.isArray(db?.rounds))return null;
   if(seed.fingerprint){
-    const byFp=db.rounds.find(x=>x.missionFingerprint&&String(x.missionFingerprint)===String(seed.fingerprint));
-    if(byFp)return byFp;
+    const missionKey=`mission:${seed.fingerprint}`;
+    const byFp=db.rounds.find(x=>
+      (x.missionFingerprint&&String(x.missionFingerprint)===String(seed.fingerprint))
+      ||(x.sourceKey&&String(x.sourceKey)===missionKey)
+    );
+    if(byFp){
+      if(!byFp.missionFingerprint)byFp.missionFingerprint=String(seed.fingerprint);
+      return byFp;
+    }
   }
   if(seed.personal_round_id){
     const byId=db.rounds.find(r=>String(r.id)===String(seed.personal_round_id));
@@ -6539,10 +6546,10 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=240"></script>
-  <script src="platoon-mission-core.js?v=240"></script>
-  <script src="platoon-hq-records.js?v=240"></script>
-  <script src="platoons-v15-real.js?v=240"></script>
+  <script src="platoon-recap-shared.js?v=241"></script>
+  <script src="platoon-mission-core.js?v=241"></script>
+  <script src="platoon-hq-records.js?v=241"></script>
+  <script src="platoons-v15-real.js?v=241"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>
