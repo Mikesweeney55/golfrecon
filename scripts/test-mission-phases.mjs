@@ -294,6 +294,23 @@ assert(mikeCup?.played===1 && mikeCup?.totalPoints===16, 'Mike gets 1 round / 16
 assert(kevinCup?.played===1 && kevinCup?.totalPoints===8, 'Kevin gets 1 round / 8 pts despite duplicate mission');
 assert(cup.cupRounds===1, 'uniqueCupMissions collapses identical date+results');
 
+/* Persist repair: walk all uploads, strip dup rows, mark twin Missions out of cup */
+const repairPlatoon = {id:'t',name:'My Time',members,missions:[structuredClone(dupResultsMission),structuredClone(dupTwin)]};
+const audit = w.grAuditAndRepairMyTimeCup(repairPlatoon);
+assert(audit?.ok===true, 'cup audit returns ok');
+assert(audit.repairedRows>=1, 'audit removes duplicate Mike rows');
+assert(audit.excludedDupes===1, 'audit excludes identical twin Mission from cup');
+assert(repairPlatoon.missions[0].results.length===2, 'keeper Mission keeps one row per player');
+assert(repairPlatoon.missions[1].league_points===false, 'twin Mission marked league_points=false');
+assert(/\[\[GR_CUP_DUP:/.test(String(repairPlatoon.missions[1].notes||'')), 'twin Mission stamped GR_CUP_DUP');
+const afterRepair = w.grMyTimePointsStandings(repairPlatoon);
+assert(afterRepair.cupRounds===1, 'rebuilt cup still counts one round');
+assert(afterRepair.rows.find(r=>r.id==='chief')?.totalPoints===16, 'Mike rebuilt to 16 pts');
+assert(afterRepair.rows.find(r=>r.id==='cunny')?.totalPoints===8, 'Kevin rebuilt to 8 pts');
+/* Second pass is idempotent */
+const audit2 = w.grAuditAndRepairMyTimeCup(repairPlatoon);
+assert(audit2?.changed===false, 'second cup audit makes no further changes');
+
 const summary = {
   ok: failures.length===0,
   passed: passes.length,

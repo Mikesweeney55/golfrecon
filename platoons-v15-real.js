@@ -794,6 +794,35 @@ function warCard(p,w){
   return `<div class="card gr-war-card"><div class="gr-war-head"><div><div class="eyebrow">WAR</div><h3>${E(w.title||'War')}</h3><div class="muted" style="font-size:var(--fs-data)">${done} of ${kids.length} Missions complete${warEndOf(w)?` · through ${E(fmtDate(warEndOf(w)))}`:''} · ${E(mode)}</div></div><span class="gr-tag gr-war">${done===kids.length&&kids.length?'COMPLETE':'ACTIVE'}</span></div><div class="gr-progress"><span style="width:${pct}%"></span></div>${table}<div class="gr-mini-actions"><button class="button primary" onclick="grOpenMissionEditor('','${E(w.id)}')">+ Mission</button><button class="button secondary" onclick="grOpenWarEditor('${E(w.id)}')">Edit War</button></div><div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Mission Results</div>${kids.map(m=>missionCard(p,m,false)).join('')||'<div class="muted" style="font-size:var(--fs-data)">No Missions yet.</div>'}</div></div>`;
 }
 
+/** Full cup rebuild from Mission uploads: dedupe rows, exclude twin Missions, recompute pts/rnd. */
+function runMyTimeCupRepair(p,{push=true}={}){
+  if(!p||typeof window.grAuditAndRepairMyTimeCup!=='function')return null;
+  try{
+    const audit=window.grAuditAndRepairMyTimeCup(p);
+    if(audit?.ok){
+      window.__grCupAudit=audit;
+      if(audit.changed){
+        console.info('[My Time Cup] rebuilt',{
+          cupRounds:audit.cupRounds,
+          repairedRows:audit.repairedRows,
+          excludedDupes:audit.excludedDupes,
+          players:audit.players
+        });
+        // Persist without nested render (groupsV15 already rendering).
+        if(typeof writePlatoonLocal==='function')writePlatoonLocal(p);
+        if(push&&typeof queuePlatoonServerSave==='function'){
+          try{queuePlatoonServerSave(p)}catch(e){console.warn('cup repair push',e)}
+        }
+      }
+    }
+    return audit;
+  }catch(e){
+    console.warn('My Time Cup repair failed',e);
+    return null;
+  }
+}
+window.grRunMyTimeCupRepair=runMyTimeCupRepair;
+
 function groupsV15(){
   if(platoonSubpage==='calendar')return withSubNav(calendarView());
   if(platoonSubpage==='blog')return withSubNav(blogView());
@@ -813,6 +842,8 @@ function groupsV15(){
       try{savePlatoonLocal(p,true)}catch(e){console.warn('net hydrate save',e)}
     }
   }
+  // Recompute My Time Points from every completed Mission upload (fixes double-counts).
+  runMyTimeCupRepair(p,{push:true});
   const missions=(p.missions||[]).filter(m=>m.type!=='war'),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
   const upcoming=standalone.filter(m=>m.status!=='completed').sort((a,b)=>{
     const ad=String(a.date||'9999'),bd=String(b.date||'9999');
