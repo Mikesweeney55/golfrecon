@@ -385,7 +385,22 @@ async function parseCompletedMission(body:any){
     throw new Error(`No player results were found.${warn} Include Gross (G) and Net (N) leaderboard screenshots, and scroll so every player is visible.`);
   }
   parsed.results=results;
+  if(parsed?.event&&typeof parsed.event==="object"){
+    parsed.event.course_name=cleanParsedCourseName(parsed.event.course_name);
+  }
   return parsed;
+}
+
+/** Drop model scratch notes that sometimes leak into course_name. */
+function cleanParsedCourseName(v:any){
+  let s=text(v).replace(/\s+/g," ");
+  if(!s)return null;
+  if(s.length>72||/\b(overview|redundant|screenshot|we need|knowledge base|exact visible)\b/i.test(s)){
+    s=s.replace(/\s+(?:Example of|Knowledge Base|Overview or|We need|Wait overview)\b[\s\S]*$/i,"").trim();
+    const cut=s.search(/[.!?]\s+[A-Z]/);
+    if(cut>=8)s=s.slice(0,cut).trim();
+  }
+  return s||null;
 }
 
 async function parseHoleDetails(body:any){

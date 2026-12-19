@@ -73,6 +73,11 @@ assert(w.grCanonicalMember(p,'Sully')?.name==='Ryan Sweeney', 'alias Sully → R
 assert(w.grCanonicalMember(p,'Cunny')?.name==='Kevin Cunningham', 'alias Cunny → Kevin');
 assert(w.grDisplayName(p,'Mike S.')==='Mike Sweeney', 'display alias Mike S.');
 assert(w.grCleanCourseName("Campbell's Scottish Highlands (dan itibaren...)")==="Campbell's Scottish Highlands", 'course clean');
+assert(
+  w.grCleanCourseName('The Oaks Golf Links (The Oaks) Example of Knowledge Base Section: Overview or Information would be redundant. We need only exact visible course. Wait overview says The Oaks Golf Links (The Oaks). Good.')
+    ==='The Oaks Golf Links (The Oaks)',
+  'course cleaner drops screenshot-reader rambling'
+);
 
 /* Shared standings format */
 const markup = w.grMissionRecapMarkup(p, friday);
