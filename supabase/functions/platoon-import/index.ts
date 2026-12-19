@@ -271,10 +271,32 @@ ${JSON.stringify({date:mission.date||null,course:mission.locationName||null,titl
 }
 
 
-async function parseCompletedMission(body:any){
-  const key=Deno.env.get("OPENAI_API_KEY");
-  if(!key)throw new Error("OPENAI_API_KEY secret is not configured.");
-  if(!Array.isArray(body.images)||!body.images.length)throw new Error("Add at least one historical Mission screenshot.");
+/** Pull structured JSON text out of a Responses API payload, including newer output shapes. */
+function extractResponsesText(raw:any){
+  if(raw?.output_parsed&&typeof raw.output_parsed==="object"){
+    try{return JSON.stringify(raw.output_parsed)}catch{}
+  }
+  const chunks:string[]=[];
+  if(typeof raw?.output_text==="string"&&raw.output_text.trim())chunks.push(raw.output_text.trim());
+  for(const item of (Array.isArray(raw?.output)?raw.output:[])){
+    if(item?.parsed&&typeof item.parsed==="object"){
+      try{chunks.push(JSON.stringify(item.parsed))}catch{}
+    }
+    for(const c of (Array.isArray(item?.content)?item.content:[])){
+      if(typeof c?.text==="string"&&c.text.trim())chunks.push(c.text.trim());
+      if(c?.parsed&&typeof c.parsed==="object"){
+        try{chunks.push(JSON.stringify(c.parsed))}catch{}
+      }
+    }
+  }
+  return chunks.find(Boolean)||"";
+}
+
+function usableMissionImages(images:any){
+  return (Array.isArray(images)?images:[]).filter((img:any)=>img?.type&&img?.data);
+}
+
+async function callCompletedMissionModel(key:string,images:any[],extraHint=""){
   const content:any[]=[{
     type:"input_text",
     text:`You are the Golf Recon historical completed-Mission parser.
@@ -317,18 +339,53 @@ Important merging rules:
 - Ignore "Out" / "In" total columns as hole numbers — only holes 1-18. Never use Out+In column totals as the player's gross when a parentheses score exists.
 - Circles around scores usually mean birdie/eagle; squares usually mean bogey — still read the numeric score from the cell.
 - If anything conflicts or is ambiguous, prefer null / empty holes plus a warning rather than guessing.
-- Always return a non-empty results array when any leaderboard rows are readable.`
+- Always return a non-empty results array when any leaderboard rows are readable.
+- EXPANDED CARDS: 18Birdies often shows each player as a card with the 18-hole score still in the header, e.g. +14(86) or +2(74), even when only the front-nine Out grid is open. Read the header score. Do not skip the player just because holes 10-18 are not on that screenshot.
+- Truncated names such as "Kevin..." or "Chuc..." are still player rows. Keep them.
+- If a Net (N) screenshot shows a Points column, those values are raw_points.
+${extraHint}`
   }];
-  for(const img of body.images){if(img?.type&&img?.data)content.push({type:"input_image",image_url:`data:${img.type};base64,${img.data}`,detail:"high"})}
+  for(const img of images)content.push({type:"input_image",image_url:`data:${img.type};base64,${img.data}`,detail:"high"});
   const ai=await fetch("https://api.openai.com/v1/responses",{
     method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},
-    body:JSON.stringify({model:"gpt-5.6",input:[{role:"user",content}],text:{format:{type:"json_schema",name:"golfrecon_completed_mission",strict:true,schema:completedMissionSchema}}})
+    body:JSON.stringify({
+      model:"gpt-5.6",
+      max_output_tokens:16000,
+      input:[{role:"user",content}],
+      text:{format:{type:"json_schema",name:"golfrecon_completed_mission",strict:true,schema:completedMissionSchema}}
+    })
   });
   const raw=await ai.json();
   if(!ai.ok)throw new Error(raw?.error?.message||"Historical Mission parsing failed.");
-  const outputText=raw.output_text??raw.output?.flatMap((o:any)=>o.content||[]).find((c:any)=>c.type==="output_text")?.text;
+  if(raw?.status==="incomplete"){
+    throw new Error(`Screenshot reader stopped early (${raw?.incomplete_details?.reason||"incomplete"}). Try again with fewer screenshots.`);
+  }
+  const outputText=extractResponsesText(raw);
   if(!outputText)throw new Error("No structured historical Mission returned.");
   return JSON.parse(outputText);
+}
+
+async function parseCompletedMission(body:any){
+  const key=Deno.env.get("OPENAI_API_KEY");
+  if(!key)throw new Error("OPENAI_API_KEY secret is not configured.");
+  const images=usableMissionImages(body?.images);
+  if(!images.length)throw new Error("Screenshots did not upload. Add the Gross and Net leaderboard shots and try again.");
+  let parsed=await callCompletedMissionModel(key,images);
+  let results=Array.isArray(parsed?.results)?parsed.results.filter((r:any)=>text(r?.player_name)):[];
+  if(!results.length){
+    parsed=await callCompletedMissionModel(
+      key,
+      images,
+      "RETRY: the first read returned no players. These screenshots DO contain leaderboard rows. Extract every visible player from Gross (G) and Net (N), including expanded cards."
+    );
+    results=Array.isArray(parsed?.results)?parsed.results.filter((r:any)=>text(r?.player_name)):[];
+  }
+  if(!results.length){
+    const warn=Array.isArray(parsed?.warnings)&&parsed.warnings.length?` ${parsed.warnings.join(" ")}`:"";
+    throw new Error(`No player results were found.${warn} Include Gross (G) and Net (N) leaderboard screenshots, and scroll so every player is visible.`);
+  }
+  parsed.results=results;
+  return parsed;
 }
 
 async function parseHoleDetails(body:any){

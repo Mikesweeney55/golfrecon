@@ -312,7 +312,7 @@ async function openImport(){
       const runParse=async(imgs,label)=>{
         setProgress(label||`Reading ${fs.length} screenshot${fs.length===1?'':'s'}…`,'Usually 20–60 seconds. You can Stop and retry.');
         startHeartbeat();
-        const timeoutMs=75000;
+        const timeoutMs=120000;
         let timer=null;
         if(ctrl)timer=setTimeout(()=>{timedOut=true;try{ctrl.abort()}catch{}},timeoutMs);
         try{
