@@ -968,6 +968,25 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
   return {saved,skipped,linked,errors};
 }
 
+/** Keep locker photo bytes already on the server when a device saves posts without them. */
+function mergeBlogPhotoBytes(incoming:any,existing:any){
+  const posts=Array.isArray(incoming)?incoming:[];
+  const prevById=new Map(
+    (Array.isArray(existing)?existing:[])
+      .filter((p:any)=>p&&p.id)
+      .map((p:any)=>[String(p.id),p])
+  );
+  return posts.map((post:any)=>{
+    if(!post||typeof post!=="object")return post;
+    const prev=prevById.get(String(post.id||""));
+    const incomingPhoto=typeof post.photoData==="string"&&post.photoData.startsWith("data:")?post.photoData:"";
+    const prevPhoto=prev&&typeof prev.photoData==="string"&&prev.photoData.startsWith("data:")?prev.photoData:"";
+    const photoData=incomingPhoto||prevPhoto;
+    if(!photoData)return post;
+    return {...post,photoData,hasPhoto:true,photoId:String(post.photoId||prev?.photoId||post.id||"")};
+  });
+}
+
 async function saveState(supabase:any,user:any,snapshot:any){
   const {membership}=await ensurePlatoon(supabase,user,snapshot||{});
   if(!["chief","co_chief"].includes(membership.role))throw new Error("PLATOON_ADMIN_REQUIRED");
@@ -986,6 +1005,9 @@ async function saveState(supabase:any,user:any,snapshot:any){
     const meta={...((snapshot?.hqMeta&&typeof snapshot.hqMeta==="object")?snapshot.hqMeta:(probe.hqMeta||{}))};
     meta.rosterEmails=emails;
     meta.rosterProfiles=rosterProfilesFromSnapshot(snapshot||{});
+    // Desktop/other devices often save hq_meta without locker photo bytes. Keep
+    // existing server photoData so a thin save cannot wipe photos for everyone.
+    meta.blogPosts=mergeBlogPhotoBytes(meta.blogPosts,probe.hqMeta?.blogPosts);
     update.hq_meta=meta;
   }
   const {error}=await supabase.from("golfrecon_platoons").update(update).eq("id",membership.platoon_id);

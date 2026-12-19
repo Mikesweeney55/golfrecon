@@ -1715,7 +1715,7 @@ body::before,body::after{opacity:0!important}
 .game-key-pill{text-transform:capitalize!important}
 
 </style>
-  <link rel="stylesheet" href="platoons-v15-real.css?v=248">
+  <link rel="stylesheet" href="platoons-v15-real.css?v=249">
 </head>
 <body>
   <div class="gr-atmos" aria-hidden="true">
@@ -3930,6 +3930,13 @@ async function syncPlatoonFromServer(){
       else if(typeof window.grAuditAndRepairMyTimeCup==='function')window.grAuditAndRepairMyTimeCup(merged);
       window.__grHqMetaServer=!!out.platoon.hqMetaSupported;
       writePlatoonLocal(merged);
+      try{
+        if(typeof window.grLockerPhotosNeedServerPush==='function'
+          &&window.grLockerPhotosNeedServerPush(merged,out.platoon)
+          &&typeof queuePlatoonServerSave==='function'){
+          queuePlatoonServerSave(merged);
+        }
+      }catch(e){console.warn('Locker photo re-push skipped',e)}
       // Cadet claimed/linked: pull their mission scorecards into THEIR personal rounds.
       try{
         if(typeof claimAndPersistMissionRounds==='function')await claimAndPersistMissionRounds(merged);
@@ -6649,13 +6656,13 @@ initializeAuth();
 
 </script>
   <script src="platoon-recap-shared.js?v=245"></script>
-  <script src="platoon-mission-core.js?v=248"></script>
+  <script src="platoon-mission-core.js?v=249"></script>
   <script src="platoon-hq-records.js?v=245"></script>
-  <script src="platoons-v15-real.js?v=248"></script>
+  <script src="platoons-v15-real.js?v=249"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>
-<script src="past-mission-import.js?v=248"></script>
+<script src="past-mission-import.js?v=249"></script>
 <script src="mission-delete.js?v=4"></script>
 </body>
 </html>
