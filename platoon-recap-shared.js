@@ -92,6 +92,21 @@ function labeledDetailName(p,m,r){
   return isGuestName(p,m,raw)?`${base} (Guest)`:base;
 }
 
+function looksLikeCourseRambling(s){
+  const t=String(s||'');
+  if(t.length>72)return true;
+  return /\b(overview|redundant|screenshot|we need|knowledge base|exact visible|as visible|do not invent)\b/i.test(t)
+    || /[.!?].+\b(the|we|need|good|wait)\b/i.test(t);
+}
+function salvageCourseName(s){
+  let t=String(s||'').replace(/\s+/g,' ').trim();
+  t=t.replace(/\s+(?:Example of|Knowledge Base|Overview or|We need|Wait overview|Do not invent)\b[\s\S]*$/i,'').trim();
+  const cut=t.search(/[.!?]\s+[A-Z]/);
+  if(cut>=8)t=t.slice(0,cut).trim();
+  const hit=t.match(/^((?:[A-Z0-9][\w'’.\-]*)(?:\s+[A-Z0-9][\w'’.\-]*){0,8}(?:\s*\([^)]{1,40}\))?)/);
+  if(hit&&hit[1].trim().length>=4)t=hit[1].trim();
+  return t;
+}
 function cleanCourseName(v){
   let s=String(v||'').replace(/\s+/g,' ').trim();
   if(!s)return'Course TBD';
@@ -113,6 +128,7 @@ function cleanCourseName(v){
   s=s.replace(/\s*\([^)]*$/,'').trim();
   s=s.replace(/\s+(?:dan itibaren|ücretsiz|fullbody|kuvvet|antrenman)\b.*$/i,'').trim();
   s=s.replace(/\s*\([^)]*(?:\.\.\.|…)[^)]*\)\s*/g,' ').replace(/\s*\?{2,}\s*$/,'').replace(/\s{2,}/g,' ').trim();
+  if(looksLikeCourseRambling(s))s=salvageCourseName(s);
   return s||'Course TBD';
 }
 

@@ -870,6 +870,24 @@ function groupsV15(){
   // Drop sparse/null slots — server or local merges can leave holes that crash standings on .id
   if(Array.isArray(p.members))p.members=p.members.filter(m=>m&&typeof m==='object');
   if(Array.isArray(p.missions))p.missions=p.missions.filter(m=>m&&typeof m==='object');
+  // Repair course names that captured screenshot-reader scratch notes.
+  if(typeof window.grCleanCourseName==='function'){
+    let courseFixed=false;
+    for(const m of (p.missions||[])){
+      if(!m||m.type==='war')continue;
+      const cleaned=window.grCleanCourseName(m.locationName||'');
+      if(cleaned&&cleaned!=='Course TBD'&&cleaned!==String(m.locationName||'').trim()){
+        m.locationName=cleaned;
+        courseFixed=true;
+      }
+    }
+    if(courseFixed){
+      try{
+        if(typeof writePlatoonLocal==='function')writePlatoonLocal(p);
+        if(typeof queuePlatoonServerSave==='function')queuePlatoonServerSave(p);
+      }catch(e){console.warn('course name repair save',e)}
+    }
+  }
   // Recover blank NET cells from handicap / hole nets / net_score already on the row.
   if(typeof window.grHydrateMissingOfficialNets==='function'){
     let netsFixed=false;
