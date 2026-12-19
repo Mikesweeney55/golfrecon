@@ -912,6 +912,16 @@ async function syncAllImportsToCore(supabase, userId) {
   for (const imp of imports || [])await syncImportToCore(supabase, imp, userId);
   return (imports || []).length;
 }
+function cleanImportedCourseName(v) {
+  let s = String(v || "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  if (s.length > 72 || /\b(overview|redundant|screenshot|we need|knowledge base|exact visible)\b/i.test(s)) {
+    s = s.replace(/\s+(?:Example of|Knowledge Base|Overview or|We need|Wait overview)\b[\s\S]*$/i, "").trim();
+    const cut = s.search(/[.!?]\s+[A-Z]/);
+    if (cut >= 8) s = s.slice(0, cut).trim();
+  }
+  return s;
+}
 async function bootstrapCore(supabase, user) {
   await ensureUserProfile(supabase, user);
   const claimedLegacy = await claimLegacyData(supabase, user);
@@ -938,10 +948,21 @@ async function bootstrapCore(supabase, user) {
     putRes,
     clubsRes
   ])if (r.error) throw r.error;
-  const courses = (coursesRes.data || []).map((c)=>({
+  const courses = [];
+  for (const c of (coursesRes.data || [])){
+    const cleanName = cleanImportedCourseName(c.name);
+    const cleanBase = cleanImportedCourseName(c.base_name || c.name);
+    if (cleanName && (cleanName !== c.name || cleanBase !== c.base_name)) {
+      await supabase.from("golfiq_courses").update({
+        name: cleanName,
+        base_name: cleanBase || cleanName,
+        updated_at: new Date().toISOString()
+      }).eq("id", c.id);
+    }
+    courses.push({
       id: c.id,
-      name: c.name,
-      baseName: c.base_name,
+      name: cleanName || c.name,
+      baseName: cleanBase || c.base_name,
       tees: c.tees,
       yardage: c.yardage ?? 0,
       slope: c.slope == null ? null : Number(c.slope),
@@ -952,7 +973,8 @@ async function bootstrapCore(supabase, user) {
       handicaps: c.handicaps || [],
       segment: c.segment,
       imported: c.imported
-    }));
+    });
+  }
   const cmap = new Map(courses.map((c)=>[
       c.id,
       c

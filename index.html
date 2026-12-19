@@ -5761,7 +5761,14 @@ function repairKnownCourseLabels(){
       c.tees=expanded.tees;
       changed=true;
     }
+    if(typeof window.grCleanCourseName==='function'){
+      const cleanName=window.grCleanCourseName(c.name||'');
+      const cleanBase=window.grCleanCourseName(c.baseName||c.name||'');
+      if(cleanName&&cleanName!=='Course TBD'&&cleanName!==c.name){c.name=cleanName;changed=true}
+      if(cleanBase&&cleanBase!=='Course TBD'&&cleanBase!==c.baseName){c.baseName=cleanBase;changed=true}
+    }
   }
+  if(changed)try{saveDbCache()}catch{}
   return changed;
 }
 /** Same club identity + same tee box + same hole count → one course row. */
@@ -5968,6 +5975,7 @@ function createCourseFromImport(r){
   // Default to 18 when the scorecard shell is missing — still keep the course in the dropdown.
   const holes=Number(r.holes)||hd.length||18;
   if(!r.course_name)return null;
+  if(typeof window.grCleanCourseName==='function')r={...r,course_name:window.grCleanCourseName(r.course_name)};
   const expanded=expandTeeOnlyCourseName(r.course_name,r.tees);
   const club=expanded.baseName||expanded.course_name;
 
@@ -6097,7 +6105,7 @@ function missionSeedToParsed(seed){
     confidence:seed?.limited?0.55:1,
     round:{
       date:seed.date,
-      course_name:seed.course_name,
+      course_name:typeof window.grCleanCourseName==='function'?window.grCleanCourseName(seed.course_name):seed.course_name,
       course_id:seed.course_id,
       gross_score:seed.gross,
       net_score:seed.net,
