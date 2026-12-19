@@ -71,6 +71,7 @@ window.grWireTeeTimeWheel=wireTeeTimeWheel;
 function isoDate(y,m,d){return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
 function calendarView(){
   const p=loadPlatoonLocal(),cur=monthStart(),y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();
+  if(typeof runMyTimeCupRepair==='function')runMyTimeCupRepair(p,{push:true});
   const missions=(p.missions||[]).filter(x=>x.type!=='war'&&x.date&&!(typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(x))),map={};
   missions.forEach(x=>{const d=new Date(x.date+'T12:00:00');if(d.getFullYear()===y&&d.getMonth()===m)(map[d.getDate()]||=[]).push(x)});
   let cells='';
@@ -227,13 +228,46 @@ function preparePlatoonForLocalWrite(p){
     return slim;
   }
 }
-/** Server snapshot: never ship multi-hundred-KB data URLs in hq_meta. */
+/** True when this device has locker photo bytes the server snapshot is still missing. */
+function lockerPhotosNeedServerPush(hydrated,serverRaw){
+  const serverPosts=Array.isArray(serverRaw?.hqMeta?.blogPosts)?serverRaw.hqMeta.blogPosts:[];
+  const serverHasPhoto=new Set(
+    serverPosts
+      .filter(p=>p&&p.photoData&&String(p.photoData).startsWith('data:'))
+      .map(p=>String(p.photoId||p.id||''))
+      .filter(Boolean)
+  );
+  for(const post of (hydrated?.hqMeta?.blogPosts||[])){
+    if(!post?.photoData||!String(post.photoData).startsWith('data:'))continue;
+    const id=String(post.photoId||post.id||'');
+    if(id&&!serverHasPhoto.has(id))return true;
+  }
+  return false;
+}
+/**
+ * Server snapshot must include locker photo bytes so desktop and other phones
+ * can show them. Local writes still strip bytes into side storage.
+ */
 function snapshotPlatoonForServer(p){
-  return preparePlatoonForLocalWrite(p);
+  if(!p)return p;
+  const clone={
+    ...p,
+    hqMeta:{
+      ...(p.hqMeta&&typeof p.hqMeta==='object'?p.hqMeta:{}),
+      blogPosts:Array.isArray(p.hqMeta?.blogPosts)?p.hqMeta.blogPosts.map(post=>({...post})):[]
+    }
+  };
+  hydrateBlogPhotos(clone);
+  try{return JSON.parse(JSON.stringify(clone))}
+  catch(e){
+    console.warn('snapshotPlatoonForServer with photos failed; falling back without bytes',e);
+    return preparePlatoonForLocalWrite(p);
+  }
 }
 window.grHydrateBlogPhotos=hydrateBlogPhotos;
 window.grPreparePlatoonForLocalWrite=preparePlatoonForLocalWrite;
 window.grSnapshotPlatoonForServer=snapshotPlatoonForServer;
+window.grLockerPhotosNeedServerPush=lockerPhotosNeedServerPush;
 function relativeBlogTime(iso){
   const t=Date.parse(iso||'');
   if(!Number.isFinite(t))return '';
@@ -315,7 +349,7 @@ function blogPostCard(p,post,me){
       ${tools}
     </div>
     ${post.body?`<p class="gr-blog-body">${E(post.body)}</p>`:''}
-    ${photo?`<button type="button" class="gr-blog-photo" data-blog-open-photo="${E(post.id)}"><img src="${photo.replace(/"/g,'')}" alt="Locker photo from ${E(post.authorName)}"></button>`:''}
+    ${photo?`<button type="button" class="gr-blog-photo" data-blog-open-photo="${E(post.id)}"><img src="${photo.replace(/"/g,'')}" alt="Locker photo from ${E(post.authorName)}"></button>`:(post.hasPhoto?`<div class="gr-blog-photo-missing muted">Photo is still syncing from the device that posted it.</div>`:'')}
     <div class="gr-blog-reacts">${reacts}<button type="button" class="gr-blog-react gr-blog-reply-toggle ${blogReplyOpenId===post.id?'is-on':''}" data-blog-reply-toggle="${E(post.id)}" aria-expanded="${blogReplyOpenId===post.id?'true':'false'}">Reply${(post.replies||[]).length?`<span>${(post.replies||[]).length}</span>`:''}</button></div>
     ${replies?`<div class="gr-blog-replies">${replies}</div>`:''}
     ${blogReplyOpenId===post.id?`<form class="gr-blog-reply-form" data-blog-reply-form="${E(post.id)}">
