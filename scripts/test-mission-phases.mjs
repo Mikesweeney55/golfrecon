@@ -262,6 +262,9 @@ assert(ptsAt[1]['Mike Sweeney']?.points===4&&ptsAt[1]['Mike Sweeney']?.played===
 assert(ptsAt[2]['Mike Sweeney']?.points===5&&ptsAt[2]['Ryan Sweeney']?.points===6, 'after R2 cumulative');
 assert(ptsAt[3]['Mike Sweeney']?.points===6&&ptsAt[3]['Kevin Cunningham']?.points===5, 'after R3 cumulative');
 assert(ptsAt[4]['Mike Sweeney']?.points===10&&ptsAt[4]['Ryan Sweeney']?.points===8, 'after R4 cumulative');
+const mikeRounds=ptsAt[4]['Mike Sweeney']?.rounds||[];
+assert(mikeRounds.length===4&&mikeRounds[0].points===4&&mikeRounds[3].running===10, 'war board keeps each round and a running total');
+assert(ptsAt[3]['Ryan Sweeney']?.rounds?.[2]?.points==null&&ptsAt[3]['Ryan Sweeney']?.rounds?.[2]?.running===6, 'missed war round stays blank and does not change the running total');
 assert(ptsAt[4]['Josh Mankey']?.played===2&&ptsAt[4]['Josh Mankey']?.points===3, 'Josh missing rounds handled');
 assert(!ptsAt[1].Charlie, 'Charlie absent until he plays');
 

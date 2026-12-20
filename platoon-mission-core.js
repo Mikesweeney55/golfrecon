@@ -1131,44 +1131,87 @@ function syncWarSchedule(p,warInput,rounds,opts={}){
   return {ok:true,war,rounds:warChildMissions(p,war)};
 }
 
+function warScoreValue(row,mode){
+  if(String(mode||'').includes('gross'))return row?.gross;
+  if(String(mode||'').includes('net'))return row?.net;
+  return row?.points;
+}
 function warStandings(p,war){
-  const kids=warChildMissions(p,war).filter(m=>m.status==='completed');
+  const schedule=warChildMissions(p,war);
+  const kids=schedule.filter(m=>m.status==='completed');
   const mode=String(war?.format||'Points').toLowerCase();
-  // Union of players who actually posted an official result in any completed round.
   const map=new Map();
+  const ensure=(key,name,guest)=>{
+    const row=map.get(key)||{id:key,name,guest:!!guest,played:0,points:0,net:0,gross:0,nets:[],grosses:[],rounds:[]};
+    if(guest)row.guest=true;
+    map.set(key,row);
+    return row;
+  };
+  for(const id of (war?.participants||[])){
+    const mem=(p?.members||[]).find(x=>String(x.id)===String(id));
+    if(mem)ensure(mem.id,mem.name,false);
+  }
   for(const m of kids){
     for(const r of dedupeOfficialResults(m.results||[],p)){
       const mem=canon(p,r.player_name);
       const name=mem?.name||r.player_name||'Player';
       const key=mem?.id||String(name).toLowerCase();
       const guest=!mem&&(typeof window.grIsGuestPlayer==='function'?window.grIsGuestPlayer(p,m,r.player_name):true);
-      const row=map.get(key)||{id:key,name,guest:!!guest,played:0,points:0,net:0,gross:0,nets:[],grosses:[]};
-      if(guest)row.guest=true;
+      const row=ensure(key,name,guest);
       row.played+=1;
       row.points+=Number(r.raw_points||0);
       if(finite(r.net)){row.net+=Number(r.net);row.nets.push(Number(r.net))}
       if(finite(r.gross)){row.gross+=Number(r.gross);row.grosses.push(Number(r.gross))}
-      map.set(key,row);
     }
   }
-  const rows=[...map.values()].map(r=>({
-    ...r,
-    guest:!!r.guest,
-    avgNet:r.nets.length?r.net/r.nets.length:null,
-    avgGross:r.grosses.length?r.gross/r.grosses.length:null
-  }));
+  const rows=[...map.values()].map(r=>{
+    const rounds=schedule.map(m=>{
+      const hit=m.status==='completed'
+        ? dedupeOfficialResults(m.results||[],p).find(res=>{
+            const mem=canon(p,res.player_name);
+            const key=mem?.id||String(res.player_name||'').toLowerCase();
+            return key===r.id;
+          })
+        : null;
+      return {
+        missionId:m.id,
+        title:m.title||'Round',
+        date:m.date||'',
+        completed:m.status==='completed',
+        points:hit&&finite(hit.raw_points)?Number(hit.raw_points):null,
+        net:hit&&finite(hit.net)?Number(hit.net):null,
+        gross:hit&&finite(hit.gross)?Number(hit.gross):null
+      };
+    });
+    let running=0,seen=0;
+    const withRunning=rounds.map(cell=>{
+      const value=warScoreValue(cell,mode);
+      if(value!=null&&Number.isFinite(Number(value))){running+=Number(value);seen++}
+      return {...cell,running:seen?running:null};
+    });
+    return {
+      ...r,
+      guest:!!r.guest,
+      rounds:withRunning,
+      totalNet:r.nets.length?r.net:null,
+      totalGross:r.grosses.length?r.gross:null,
+      avgNet:r.nets.length?r.net/r.nets.length:null,
+      avgGross:r.grosses.length?r.gross/r.grosses.length:null,
+      running:mode.includes('gross')?(r.grosses.length?r.gross:null):mode.includes('net')?(r.nets.length?r.net:null):(r.played?r.points:null)
+    };
+  });
   rows.sort((a,b)=>{
     if(mode.includes('net')){
-      const an=a.avgNet==null?9999:a.avgNet,bn=b.avgNet==null?9999:b.avgNet;
+      const an=a.totalNet==null?9999:a.totalNet,bn=b.totalNet==null?9999:b.totalNet;
       return an-bn||b.played-a.played||a.name.localeCompare(b.name);
     }
     if(mode.includes('gross')){
-      const ag=a.avgGross==null?9999:a.avgGross,bg=b.avgGross==null?9999:b.avgGross;
+      const ag=a.totalGross==null?9999:a.totalGross,bg=b.totalGross==null?9999:b.totalGross;
       return ag-bg||b.played-a.played||a.name.localeCompare(b.name);
     }
     return b.points-a.points||b.played-a.played||a.name.localeCompare(b.name);
   });
-  return {kids,completed:kids.length,total:warChildMissions(p,war).length,mode,rows};
+  return {kids,schedule,completed:kids.length,total:schedule.length,mode,rows};
 }
 
 /**

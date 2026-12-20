@@ -797,7 +797,7 @@ function completedMissionAccordion(p,m,preferOpen=false){
 function leaderboard(p,war){
   if(typeof window.grWarStandings==='function'){
     const ws=window.grWarStandings(p,war);
-    return {mode:ws.mode,rows:ws.rows.map(r=>({name:r.name,guest:!!r.guest,played:r.played,points:r.points,avgNet:r.avgNet,avgGross:r.avgGross}))};
+    return {mode:ws.mode,schedule:ws.schedule||[],rows:ws.rows};
   }
   const kids=(p.missions||[]).filter(m=>m.type!=='war'&&warIdOf(m)===war.id&&m.status==='completed');
   const map=new Map();
@@ -825,11 +825,17 @@ function warCard(p,w){
   const scheduled=kids.filter(m=>m.status!=='completed');
   const pct=kids.length?Math.round(done/kids.length*100):0;
   const mode=String(w.format||'Points');
-  const avgHead=mode.toLowerCase().includes('gross')?'Avg G':'Avg N';
+  const scoreMode=mode.toLowerCase();
   const rows=board.rows||[];
+  const schedule=board.schedule||kids;
   const field=(w.participants||[]).map(id=>memberLabel((p.members||[]).find(x=>String(x.id)===String(id)))).filter(Boolean);
   const guests=guestsOf(w);
-  const table=rows.length?`<div class="gr-war-standings-label">War Standings</div><table class="gr-leaderboard"><thead><tr><th>Player</th><th>Played</th><th>Pts</th><th>${avgHead}</th></tr></thead><tbody>${rows.map((r,i)=>{const avg=mode.toLowerCase().includes('gross')?(r.avgGross!=null?Math.round(r.avgGross*10)/10:'—'):(r.avgNet!=null?Math.round(r.avgNet*10)/10:'—');const guestBit=r.guest?' (Guest)':'';return `<tr><td>${i+1}. ${E(r.name)}${guestBit}</td><td>${r.played||0}</td><td>${r.points||0}</td><td>${avg}</td></tr>`}).join('')}</tbody></table>`:'';
+  const cellScore=cell=>{
+    if(!cell||!cell.completed)return '—';
+    const value=scoreMode.includes('gross')?cell.gross:scoreMode.includes('net')?cell.net:cell.points;
+    return value==null?'—':value;
+  };
+  const table=rows.length?`<div class="gr-war-standings-label">Running tournament score</div><div class="gr-war-board-wrap"><table class="gr-leaderboard gr-war-board"><thead><tr><th>Player</th>${schedule.map((m,i)=>`<th>${E(m.title||('R'+(i+1)))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows.map((r,i)=>{const guestBit=r.guest?' (Guest)':'';const cells=(r.rounds||schedule.map(()=>null)).map(cell=>`<td>${E(String(cellScore(cell)))}</td>`).join('');const total=r.running==null?'—':r.running;return `<tr><td>${i+1}. ${E(r.name)}${guestBit}</td>${cells}<td><strong>${E(String(total))}</strong></td></tr>`}).join('')}</tbody></table></div>`:'';
   const schedule=scheduled.length
     ? `<div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Scheduled rounds</div>${scheduled.map(m=>missionCard(p,m,false)).join('')}</div>`
     : `<div class="muted" style="font-size:var(--fs-data);margin-top:8px">No rounds scheduled yet. Edit the War to add dates and courses.</div>`;
