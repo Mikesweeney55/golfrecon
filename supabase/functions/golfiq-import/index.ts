@@ -452,13 +452,16 @@ function coreRomanTee(v) {
 }
 async function ensureCoreCourse(supabase, r) {
   const explicitId = String(r.course_id || "").trim();
+  const missionImportEarly = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
   if (explicitId) {
     const { data } = await supabase.from("golfiq_courses").select("*").eq("id", explicitId).maybeSingle();
-    if (data) return data;
+    const explicitHoles = Array.isArray(data?.hole_numbers) ? data.hole_numbers.length : 0;
+    if (data && (!missionImportEarly || explicitHoles >= 18)) return data;
   }
   const incoming = String(r.course_name || "").trim();
   const tee = String(r.tees || "").trim();
-  const holes = Number(r.holes) || (r.holes_detail || []).length || 0;
+  const missionCourse = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
+  const holes = missionCourse ? 18 : (Number(r.holes) || (r.holes_detail || []).length || 0);
   if (coreNormName(incoming).includes("calusa")) {
     const rt = coreRomanTee(tee);
     if (rt && holes === 18) {
@@ -528,21 +531,30 @@ async function ensureCoreCourse(supabase, r) {
       teeMatch
     };
   }).filter((x)=>x.nameScore >= 58).sort((a, b)=>b.score - a.score);
-  if (ranked.length) {
+  const missionImport = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
+  const wantHoles = missionImport ? 18 : holes;
+  const holeCount = (c)=> (Array.isArray(c?.hole_numbers) ? c.hole_numbers.length : 0) || Number((String(c?.segment || "").match(/\d+/) || [])[0]) || 0;
+  const rankedHoles = wantHoles ? ranked.filter((x)=>holeCount(x.c) === wantHoles || holeCount(x.c) === 0 && wantHoles === 18) : ranked;
+  const usable = rankedHoles.length ? rankedHoles : (missionImport ? [] : ranked);
+  if (usable.length) {
     if (nt) {
-      const exact = ranked.find((x)=>x.teeMatch);
+      const exact = usable.find((x)=>x.teeMatch);
       if (exact) return exact.c;
     } else {
-      return ranked[0].c;
+      return usable[0].c;
     }
   }
   const hd = (r.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
   if (!incoming || !holes) throw new Error("Cannot create course without course name and hole count.");
-  const holeNumbers = hd.length ? hd.map((h)=>Number(h.hole)) : Array.from({
-    length: holes
-  }, (_, i)=>i + 1);
-  const pars = hd.length ? hd.map((h)=>h.par == null ? null : Number(h.par)) : Array(holes).fill(null);
-  const handicaps = hd.length ? hd.map((h)=>h.handicap == null ? null : Number(h.handicap)) : Array(holes).fill(null);
+  const holeNumbers = Array.from({length: holes}, (_, i)=>i + 1);
+  const pars = Array.from({length: holes}, (_, i)=>{
+    const h = hd.find((row)=>Number(row.hole) === i + 1);
+    return h?.par == null ? null : Number(h.par);
+  });
+  const handicaps = Array.from({length: holes}, (_, i)=>{
+    const h = hd.find((row)=>Number(row.hole) === i + 1);
+    return h?.handicap == null ? null : Number(h.handicap);
+  });
   const allPars = pars.length && pars.every((x)=>Number.isFinite(x));
   const par = Number.isFinite(Number(r.course_par)) ? Number(r.course_par) : allPars ? pars.reduce((a, b)=>a + b, 0) : null;
   const rating = Number.isFinite(Number(r.course_rating)) ? Number(r.course_rating) : null;
@@ -797,12 +809,13 @@ async function syncImportToCore(supabase, imp, userId) {
   if (!r) return;
   const c = await ensureCoreCourse(supabase, r);
   const hd = (r.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
-  const holes = Number(r.holes) || hd.length || Number(c.hole_numbers?.length) || 18;
+  const missionImport = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
+  const holes = missionImport ? 18 : (Number(r.holes) || hd.length || Number(c.hole_numbers?.length) || 18);
   const arr = (key)=>intArrOrNulls(Array.from({
       length: holes
     }, (_, i)=>{
-      const hn = Number(c.hole_numbers?.[i] ?? i + 1);
-      const h = hd.find((x)=>Number(x.hole) === hn) || hd[i];
+      const hn = missionImport ? i + 1 : Number(c.hole_numbers?.[i] ?? i + 1);
+      const h = hd.find((x)=>Number(x.hole) === hn) || (missionImport ? null : hd[i]);
       return h?.[key] ?? null;
     }));
   const boolArr = (key)=>arr(key).map((v)=>v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null);
@@ -1008,10 +1021,50 @@ async function bootstrapCore(supabase, user) {
           updated_at: new Date().toISOString()
         }).eq("id", r.id).eq("user_id", user.id);
       }
+      let courseId = r.course_id;
+      if (missionFingerprint || /mission/i.test(String(r.source || ""))) {
+        const bound = (coursesRes.data || []).find((c)=>String(c.id) === String(courseId));
+        const boundHoles = Array.isArray(bound?.hole_numbers) ? bound.hole_numbers.length : 0;
+        if (!bound || boundHoles < 18) {
+          const rebound = await ensureCoreCourse(supabase, {
+            course_name: bound?.base_name || bound?.name || "Mission Course",
+            tees: bound?.tees || "",
+            holes: 18,
+            holes_detail: [],
+            source_app: "Mission Import",
+            mission_fingerprint: missionFingerprint
+          });
+          if (rebound?.id && String(rebound.id) !== String(courseId)) {
+            courseId = rebound.id;
+            await supabase.from("golfiq_rounds").update({
+              course_id: courseId,
+              holes: 18,
+              updated_at: new Date().toISOString()
+            }).eq("id", r.id).eq("user_id", user.id);
+            if (!courses.some((c)=>String(c.id) === String(rebound.id))) {
+              courses.push({
+                id: rebound.id,
+                name: rebound.name,
+                baseName: rebound.base_name || rebound.name,
+                tees: rebound.tees,
+                yardage: rebound.yardage ?? 0,
+                slope: rebound.slope == null ? null : Number(rebound.slope),
+                rating: rebound.rating == null ? null : Number(rebound.rating),
+                par: rebound.par,
+                pars: rebound.pars || [],
+                holeNumbers: rebound.hole_numbers || [],
+                handicaps: rebound.handicaps || [],
+                segment: rebound.segment,
+                imported: rebound.imported
+              });
+            }
+          }
+        }
+      }
       rounds.push({
         id: r.id,
         date: r.played_on,
-        courseId: r.course_id,
+        courseId,
         gross: r.gross,
         net: r.net,
         scoreToPar: r.score_to_par == null ? null : Number(r.score_to_par),
@@ -1357,28 +1410,39 @@ ${transcript}`;
           if (updImpErr) throw updImpErr;
         }
       }
-      const { data: c, error: cErr } = await supabase.from("golfiq_courses").select("*").eq("id", target.course_id).single();
+      let { data: c, error: cErr } = await supabase.from("golfiq_courses").select("*").eq("id", target.course_id).single();
       if (cErr) throw cErr;
       const br = mergedParsed.round || {};
+      const missionCourseShort = (Array.isArray(c?.hole_numbers) ? c.hole_numbers.length : 0) < 18;
+      if (missionCourseShort && (br.mission_fingerprint || br.missionFingerprint || /mission/i.test(String(target.source || br.source_app || "")) || String(target.source_key || "").startsWith("mission:"))) {
+        c = await ensureCoreCourse(supabase, {
+          ...br,
+          holes: 18,
+          source_app: br.source_app || target.source || "Mission Import",
+          mission_fingerprint: br.mission_fingerprint || br.missionFingerprint || String(target.source_key || "").replace(/^mission:/, "")
+        });
+      }
       const hd = (br.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
-      const holes = Number(target.holes) || Number(c.hole_numbers?.length) || hd.length || 18;
+      const missionBackfill = !!(br.mission_fingerprint || br.missionFingerprint || target.source_key && String(target.source_key).startsWith("mission:") || /mission/i.test(String(target.source || br.source_app || "")));
+      const holes = missionBackfill ? 18 : (Number(target.holes) || Number(c.hole_numbers?.length) || hd.length || 18);
       const incoming = (key, booleanMode = false)=>Array.from({
           length: holes
         }, (_, i)=>{
-          const hn = Number(c.hole_numbers?.[i] ?? i + 1);
-          const h = hd.find((x)=>Number(x.hole) === hn) || hd[i];
+          const hn = missionBackfill ? i + 1 : Number(c.hole_numbers?.[i] ?? i + 1);
+          const h = hd.find((x)=>Number(x.hole) === hn) || (missionBackfill ? null : hd[i]);
           const v = h?.[key] ?? null;
           if (booleanMode) return v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null;
           return v;
         });
       const merged = {
-        scores: mergeMissingArray(target.scores, incoming("score")),
-        fairways: mergeMissingArray(target.fairways, incoming("fairway_hit", true)),
-        gir: mergeMissingArray(target.gir, incoming("gir", true)),
-        putts: mergeMissingArray(target.putts, incoming("putts")),
-        chips: mergeMissingArray(target.chips, incoming("chips")),
-        sand: mergeMissingArray(target.sand, incoming("sand")),
-        penalties: mergeMissingArray(target.penalties, incoming("penalties")),
+        holes,
+        scores: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.scores) ? target.scores[i] ?? null : null), incoming("score")),
+        fairways: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.fairways) ? target.fairways[i] ?? null : null), incoming("fairway_hit", true)),
+        gir: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.gir) ? target.gir[i] ?? null : null), incoming("gir", true)),
+        putts: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.putts) ? target.putts[i] ?? null : null), incoming("putts")),
+        chips: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.chips) ? target.chips[i] ?? null : null), incoming("chips")),
+        sand: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.sand) ? target.sand[i] ?? null : null), incoming("sand")),
+        penalties: mergeMissingArray(Array.from({length: holes}, (_, i)=>Array.isArray(target.penalties) ? target.penalties[i] ?? null : null), incoming("penalties")),
         fairway_distribution: mergeDirectionalObject(target.fairway_distribution, br.fairway_distribution ? {
           hitPct: br.fairway_distribution.hit_pct,
           missLeftPct: br.fairway_distribution.left_pct,
@@ -1396,6 +1460,7 @@ ${transcript}`;
           missGirPct: br.gir_distribution.other_pct,
           noChancePct: 0
         } : null),
+        course_id: c.id,
         updated_at: new Date().toISOString()
       };
       countFilled(target.scores, merged.scores);

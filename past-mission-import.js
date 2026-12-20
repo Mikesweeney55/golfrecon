@@ -602,11 +602,13 @@ async function openImport(){
           already.courseId=courseId||already.courseId;
           already.locationName=locationName||already.locationName;
           already.format=format||already.format;
-          already.results=savedRows;
           already.league_points=leaguePoints;
           already.photos=photos;
           already.guests=guestList;
           if(story)already.recap_note=story;
+          // Refresh official totals without dropping hole detail already saved on this outing.
+          if(typeof window.grSetOfficialResults==='function')window.grSetOfficialResults(already,savedRows,{markCompleted:true,platoon:p});
+          else already.results=savedRows;
           if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,already);
           if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(already,p);
           let createdCount=0,linkedCount=0;

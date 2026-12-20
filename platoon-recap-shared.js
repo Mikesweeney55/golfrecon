@@ -330,9 +330,12 @@ function holeScoreboardMarkup(p,m,detail){
 
 /** Plaque scorecard for a personal round (scores + FIR/GIR/putts). */
 function personalRoundScorecardMarkup(opts={}){
-  const holeNumbers=Array.isArray(opts.holeNumbers)&&opts.holeNumbers.length
-    ? opts.holeNumbers.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=18)
-    : Array.from({length:18},(_,i)=>i+1);
+  const wantsEighteen=Number(opts.holes)===18;
+  const holeNumbers=wantsEighteen
+    ? Array.from({length:18},(_,i)=>i+1)
+    : (Array.isArray(opts.holeNumbers)&&opts.holeNumbers.length
+      ? opts.holeNumbers.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=18)
+      : Array.from({length:18},(_,i)=>i+1));
   const pars=Array.isArray(opts.pars)?opts.pars:[];
   const scores=Array.isArray(opts.scores)?opts.scores:[];
   const fairways=Array.isArray(opts.fairways)?opts.fairways:[];
@@ -341,20 +344,25 @@ function personalRoundScorecardMarkup(opts={}){
   const parByHole=new Map();
   const map=new Map();
   holeNumbers.forEach((n,i)=>{
-    if(finite(pars[i]))parByHole.set(n,Number(pars[i]));
+    // 18-hole rounds store hole 1 at index 0, even if the course shell only listed the front nine.
+    const idx=wantsEighteen||n===i+1?n-1:i;
+    if(finite(pars[idx]))parByHole.set(n,Number(pars[idx]));
+    else if(finite(pars[i]))parByHole.set(n,Number(pars[i]));
     map.set(n,{
       hole:n,
-      par:finite(pars[i])?Number(pars[i]):null,
-      score:finite(scores[i])?Number(scores[i]):null,
+      par:parByHole.has(n)?parByHole.get(n):null,
+      score:finite(scores[idx])?Number(scores[idx]):(finite(scores[i])?Number(scores[i]):null),
       net:null,
-      fairway:binaryHoleStat(fairways[i]),
-      gir:binaryHoleStat(gir[i]),
-      putts:finite(putts[i])?Number(putts[i]):null
+      fairway:binaryHoleStat(fairways[idx]??fairways[i]),
+      gir:binaryHoleStat(gir[idx]??gir[i]),
+      putts:finite(putts[idx])?Number(putts[idx]):(finite(putts[i])?Number(putts[i]):null)
     });
   });
   const front=[1,2,3,4,5,6,7,8,9].filter(n=>holeNumbers.includes(n));
   const back=[10,11,12,13,14,15,16,17,18].filter(n=>holeNumbers.includes(n));
-  const isNine=Number(opts.holes)===9 || (holeNumbers.length<=9 && !holeNumbers.some(n=>n>=10));
+  // Round length wins over a short course shell. A Mission 18-hole card must
+  // still show In even when the stored course was created from a front-nine screenshot.
+  const isNine=!wantsEighteen && (Number(opts.holes)===9 || (holeNumbers.length<=9 && !holeNumbers.some(n=>n>=10)));
   // 18-hole rounds always get Out+In (blanks stay ·). Nine-hole rounds show only the played side.
   const useFront=front.length?front:(isNine&&back.length?[]:[1,2,3,4,5,6,7,8,9]);
   const useBack=back.length?back:(isNine?[]:[10,11,12,13,14,15,16,17,18]);

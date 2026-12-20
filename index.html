@@ -4583,7 +4583,16 @@ function personalRoundScorecardHtml(r){
     const scores=(r.scores||[]).map(s=>s==null?'·':s).join(' · ');
     return `<div class="muted" style="padding:8px 10px">Hole scores: ${safeText(scores)||'—'}</div>`;
   }
-  const holeNumbers=c?.holeNumbers?.length?c.holeNumbers.slice(0,r.holes||18):Array.from({length:r.holes||18},(_,i)=>i+1);
+  const holes=Number(r.holes)||18;
+  const holeNumbers=holes===18
+    ? Array.from({length:18},(_,i)=>i+1)
+    : (c?.holeNumbers?.length?c.holeNumbers.slice(0,holes):Array.from({length:holes},(_,i)=>i+1));
+  const pars=holes===18
+    ? Array.from({length:18},(_,i)=>c?.pars?.[i]??null)
+    : (c?.pars||[]);
+  const handicaps=holes===18
+    ? Array.from({length:18},(_,i)=>c?.handicaps?.[i]??null)
+    : (c?.handicaps||[]);
   return window.grPersonalRoundScorecardMarkup({
     playerName:c?.name||c?.baseName||'Round',
     courseName:c?.baseName&&c?.name&&c.baseName!==c.name?c.name:'',
@@ -4592,10 +4601,10 @@ function personalRoundScorecardHtml(r){
     gross:r.gross,
     net:r.net,
     handicap:r.handicap??r.courseHandicap??null,
-    holes:r.holes,
+    holes,
     holeNumbers,
-    pars:c?.pars||[],
-    handicaps:c?.handicaps||[],
+    pars,
+    handicaps,
     scores:r.scores||[],
     fairways:r.fairways||[],
     gir:r.gir||[],
@@ -5927,9 +5936,10 @@ function courseNameScore(a,b){
   return union?100*hit/union:0;
 }
 function findCourseForImport(r){
+  const missionImportEarly=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
   if(r.course_id){
     const exact=db.courses.find(c=>c.id===r.course_id);
-    if(exact)return exact;
+    if(exact&&(!missionImportEarly||courseHoleCount(exact)>=18))return exact;
   }
   const expanded=expandTeeOnlyCourseName(r.course_name||'',r.tees);
   const clubKey=clubIdentityKey(expanded.baseName||expanded.course_name||r.course_name||'');
@@ -5954,7 +5964,7 @@ function findCourseForImport(r){
       );
       const teeMatch=tee!=='unknown'&&teeIdentityKey(c.tees)===tee;
       return {c,nameScore,teeMatch,score:nameScore+(teeMatch?12:0)};
-    }).filter(x=>x.nameScore>=58).sort((a,b)=>b.score-a.score);
+    }).filter(x=>x.nameScore>=58&&(!wantHoles||courseHoleCount(x.c)===wantHoles)).sort((a,b)=>b.score-a.score);
     if(!ranked.length)return null;
     if(tee!=='unknown'){
       const exactTee=ranked.find(x=>x.teeMatch);
@@ -6128,20 +6138,103 @@ function padRoundHoleArrays(r,holes){
   r.fairways=pad(r.fairways);
   r.gir=pad(r.gir);
   r.putts=pad(r.putts);
+  if(Array.isArray(r.chips)||r.chips==null)r.chips=pad(r.chips);
+  if(Array.isArray(r.sand)||r.sand==null)r.sand=pad(r.sand);
+  if(Array.isArray(r.penalties)||r.penalties==null)r.penalties=pad(r.penalties);
   return r;
+}
+function missionishRound(r){
+  return !!(r?.missionFingerprint||r?.missionId||r?.mission_id||r?.limitedFromMission||/mission/i.test(String(r?.source||''))||(r?.sourceKey&&String(r.sourceKey).startsWith('mission:')));
+}
+/** Mission personal rounds belong on the 18-hole course, even if the first card was a front nine. */
+function eighteenHoleCourseForMissionRound(r){
+  const c=typeof course==='function'?course(r?.courseId): (db.courses||[]).find(x=>String(x.id)===String(r?.courseId));
+  if(!c)return null;
+  const nums=Array.isArray(c.holeNumbers)?c.holeNumbers:[];
+  if(courseHoleCount(c)>=18&&nums.some(n=>Number(n)>=10))return c;
+  const club=clubIdentityKey(c.baseName||c.name);
+  const hit=(db.courses||[]).find(x=>{
+    if(!x||clubIdentityKey(x.baseName||x.name)!==club)return false;
+    const xn=Array.isArray(x.holeNumbers)?x.holeNumbers:[];
+    return courseHoleCount(x)>=18&&xn.some(n=>Number(n)>=10);
+  });
+  if(hit)return hit;
+  const slugBase=String(c.id||club||'course').replace(/-front-9$|-9-holes$|-back-9$/,'');
+  let id=`${slugBase}-18-holes`;
+  let n=2;
+  while((db.courses||[]).some(x=>String(x.id)===id))id=`${slugBase}-18-holes-${n++}`;
+  const created={
+    id,
+    name:c.baseName||c.name,
+    baseName:c.baseName||c.name,
+    tees:c.tees||'Unknown',
+    yardage:c.yardage||0,
+    slope:c.slope??null,
+    rating:c.rating??null,
+    par:null,
+    pars:Array.from({length:18},(_,i)=>c.pars?.[i]??null),
+    holeNumbers:Array.from({length:18},(_,i)=>i+1),
+    handicaps:Array.from({length:18},(_,i)=>c.handicaps?.[i]??null),
+    segment:'18 holes',
+    imported:true
+  };
+  db.courses.push(created);
+  return created;
+}
+function bindMissionRoundToEighteenHoleCourse(r){
+  if(!r||!missionishRound(r))return false;
+  if(Number(r.holes)!==18&&missionRoundHoleCount({holes:(r.scores||[]).map((score,i)=>({hole:i+1,score}))})!==18)return false;
+  const next=eighteenHoleCourseForMissionRound(r);
+  if(!next||String(next.id)===String(r.courseId))return false;
+  r.courseId=next.id;
+  return true;
+}
+function fillCourseParsFromHoleRows(courseRow,holeRows){
+  if(!courseRow||!Array.isArray(holeRows)||!holeRows.length)return false;
+  let changed=false;
+  if(!Array.isArray(courseRow.pars))courseRow.pars=Array.from({length:18},()=>null);
+  if(!Array.isArray(courseRow.holeNumbers)||courseRow.holeNumbers.length<18)return false;
+  while(courseRow.pars.length<18){courseRow.pars.push(null);changed=true}
+  for(const h of holeRows){
+    const hole=Number(h?.hole);
+    if(!Number.isInteger(hole)||hole<1||hole>18)continue;
+    if((courseRow.pars[hole-1]==null||courseRow.pars[hole-1]==='')&&h.par!=null&&Number.isFinite(Number(h.par))){
+      courseRow.pars[hole-1]=Number(h.par);
+      changed=true;
+    }
+  }
+  if(courseRow.pars.length>=18&&courseRow.pars.every(p=>Number.isFinite(Number(p)))){
+    const sum=courseRow.pars.reduce((s,p)=>s+Number(p),0);
+    if(courseRow.par!==sum){courseRow.par=sum;changed=true}
+  }
+  if(changed)courseRow.segment='18 holes';
+  return changed;
+}
+function filledHoleScoreCount(r){
+  return (r?.scores||[]).filter(s=>s!=null&&s!==''&&Number.isFinite(Number(s))).length;
+}
+function mergeRoundHoleArrays(keep,twin){
+  if(!keep||!twin)return keep;
+  padRoundHoleArrays(keep,18);
+  keep.scores=fillBlankArray(keep.scores,twin.scores);
+  keep.putts=fillBlankArray(keep.putts,twin.putts);
+  keep.fairways=fillBlankArray(keep.fairways,twin.fairways);
+  keep.gir=fillBlankArray(keep.gir,twin.gir);
+  keep.chips=fillBlankArray(keep.chips,twin.chips);
+  keep.sand=fillBlankArray(keep.sand,twin.sand);
+  keep.penalties=fillBlankArray(keep.penalties,twin.penalties);
+  return keep;
 }
 function repairMissionRoundHoleCounts(){
   let changed=0;
   for(const r of (db.rounds||[])){
-    if(!r)continue;
-    const missionish=!!(r.missionFingerprint||r.missionId||r.limitedFromMission||/mission/i.test(String(r.source||'')));
-    if(!missionish)continue;
+    if(!r||!missionishRound(r))continue;
     const want=missionRoundHoleCount({holes:r.scores?.map((score,i)=>({hole:i+1,score}))});
-    if(Number(r.holes)===want)continue;
-    if(want===18&&Number(r.holes)!==18){
+    if(want===18&&(Number(r.holes)!==18||(r.scores||[]).length<18)){
       padRoundHoleArrays(r,18);
       changed++;
     }
+    if(want===18&&bindMissionRoundToEighteenHoleCourse(r))changed++;
   }
   if(changed)try{saveDbCache()}catch{}
   return changed;
@@ -6222,21 +6315,24 @@ function collapseDuplicateMissionPersonalRounds(){
   for(const list of groups.values()){
     if(list.length<2)continue;
     list.sort((a,b)=>{
-      const ah=typeof roundHasHoleScores==='function'&&roundHasHoleScores(a)?1:0;
-      const bh=typeof roundHasHoleScores==='function'&&roundHasHoleScores(b)?1:0;
+      const ah=filledHoleScoreCount(a),bh=filledHoleScoreCount(b);
       if(bh!==ah)return bh-ah;
       const as=a.supabaseImportId?1:0,bs=b.supabaseImportId?1:0;
       if(bs!==as)return bs-as;
       return String(a.createdAt||a.id||'').localeCompare(String(b.createdAt||b.id||''));
     });
     const keep=list[0];
+    padRoundHoleArrays(keep,18);
+    bindMissionRoundToEighteenHoleCourse(keep);
     for(let i=1;i<list.length;i++){
       const twin=list[i];
+      mergeRoundHoleArrays(keep,twin);
       if(keep.net==null&&twin.net!=null)keep.net=twin.net;
       if(keep.gross==null&&twin.gross!=null)keep.gross=twin.gross;
       if(!keep.missionFingerprint&&twin.missionFingerprint)keep.missionFingerprint=twin.missionFingerprint;
       if(!keep.missionId&&twin.missionId)keep.missionId=twin.missionId;
       if(!keep.missionTitle&&twin.missionTitle)keep.missionTitle=twin.missionTitle;
+      if(!keep.supabaseImportId&&twin.supabaseImportId)keep.supabaseImportId=twin.supabaseImportId;
       drop.add(twin.id);
     }
   }
@@ -6279,7 +6375,11 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
       if(createdOut?.added){
         existing=db.rounds[db.rounds.length-1];
         tagRoundFromMissionSeed(existing,seed);
+        padRoundHoleArrays(existing,missionRoundHoleCount(seed));
+        bindMissionRoundToEighteenHoleCourse(existing);
+        fillCourseParsFromHoleRows(course(existing.courseId),fakeParsed.round.holes_detail||[]);
         created=true;
+        try{saveDbCache()}catch{}
         if(resultRow)resultRow.personal_round_id=String(existing.id);
         return {claimed:true,merged:true,created:true,roundId:existing.id,parsed:fakeParsed};
       }
@@ -6288,10 +6388,13 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
     }
     if(!existing)return {claimed:false,parsed:fakeParsed};
     // Fill blanks only onto the existing personal round (never wipe hole detail).
+    // Always map holes 1-18. A front-nine shell must not clip the back nine.
     const hd=fakeParsed.round.holes_detail||[];
-    const holes=existing.holes||hd.length||18;
+    const holes=missionRoundHoleCount({holes:hd,gross:seed?.gross,holes_count:fakeParsed.round.holes});
+    padRoundHoleArrays(existing,holes);
+    bindMissionRoundToEighteenHoleCourse(existing);
     const arr=(key)=>Array.from({length:holes},(_,i)=>{
-      const h=hd.find(x=>Number(x.hole)===i+1)||hd[i];
+      const h=hd.find(x=>Number(x.hole)===i+1);
       return h?.[key]??null;
     });
     if(hd.length){
@@ -6299,11 +6402,16 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
       existing.putts=fillBlankArray(existing.putts,arr('putts'));
       existing.fairways=fillBlankArray(existing.fairways,arr('fairway_hit').map(v=>v===true?1:v===false?0:v));
       existing.gir=fillBlankArray(existing.gir,arr('gir').map(v=>v===true?1:v===false?0:v));
+      existing.chips=fillBlankArray(existing.chips,arr('chips'));
+      existing.sand=fillBlankArray(existing.sand,arr('sand'));
+      existing.penalties=fillBlankArray(existing.penalties,arr('penalties'));
+      fillCourseParsFromHoleRows(course(existing.courseId),hd);
     }
     if(existing.net==null&&seed.net!=null)existing.net=seed.net;
     if(existing.gross==null&&seed.gross!=null)existing.gross=seed.gross;
     if(roundHasHoleScores(existing))existing.limitedFromMission=false;
     tagRoundFromMissionSeed(existing,seed);
+    try{saveDbCache()}catch{}
     if(resultRow)resultRow.personal_round_id=String(existing.id);
     return {claimed:true,merged:true,created,linked:!created,roundId:existing.id,parsed:fakeParsed};
   }catch(e){
@@ -6322,16 +6430,17 @@ async function persistClaimedMissionRounds(created){
   let saved=0;
   for(const row of created){
     const parsed=row?.parsed;if(!parsed?.round)continue;
-    const fp=row.seed?.fingerprint||parsed.round.mission_fingerprint||parsed.round.missionFingerprint;
-    if(fp&&db.rounds.some(r=>r.missionFingerprint&&String(r.missionFingerprint)===String(fp)&&r.supabaseImportId)){
-      continue;
-    }
     try{
       const existing=findPersonalRoundForMissionSeed(row.seed)||findExistingRoundForParsed(parsed);
-      if(existing?.supabaseImportId){
-        await callImportFunction({action:'backfill',round_id:existing.id,parsed});
-        saved++;
-        continue;
+      // Already-saved Mission rounds still need a blanks-only backfill when the
+      // Mission later gained the back nine. Skipping here left Rounds on the front nine.
+      if(existing?.supabaseImportId||existing?.id){
+        const roundId=existing.id;
+        if(existing.supabaseImportId||/^[0-9a-f-]{36}$/i.test(String(roundId||''))){
+          await callImportFunction({action:'backfill',round_id:roundId,parsed});
+          saved++;
+          continue;
+        }
       }
       const result=await callImportFunction({action:'save',parsed});
       if(result?.duplicate){
@@ -6450,9 +6559,11 @@ function mergeImportedRound(parsed, importId){
   if(exists)return {added:false,reason:'duplicate',course:c};
 
   const hd=r.holes_detail||[];
-  const holes=r.holes || hd.length || c.holeNumbers?.length || 18;
+  const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
+  const holes=missionImport?18:(r.holes || hd.length || c.holeNumbers?.length || 18);
   const arr=(key)=>Array.from({length:holes},(_,i)=>{
-    const h=hd.find(x=>Number(x.hole)===Number(c.holeNumbers?.[i]??i+1)) || hd[i];
+    const holeNo=missionImport?(i+1):Number(c.holeNumbers?.[i]??i+1);
+    const h=hd.find(x=>Number(x.hole)===holeNo) || (missionImport?null:hd[i]);
     return h?.[key] ?? null;
   });
   const boolArr=(key)=>arr(key).map(v=>v===true?1:v===false?0:null);
@@ -6480,8 +6591,8 @@ function mergeImportedRound(parsed, importId){
     chips:arr('chips'),
     sand:arr('sand'),
     penalties:arr('penalties'),
-    fairwayDirections:arr('fairway_direction').map((v,i)=>normalizeDirection(v)||holeDirection(hd.find(x=>Number(x.hole)===Number(c.holeNumbers?.[i]??i+1))||hd[i],'fairway')),
-    girDirections:arr('gir_direction').map((v,i)=>normalizeDirection(v)||holeDirection(hd.find(x=>Number(x.hole)===Number(c.holeNumbers?.[i]??i+1))||hd[i],'gir')),
+    fairwayDirections:arr('fairway_direction').map((v,i)=>normalizeDirection(v)||holeDirection(hd.find(x=>Number(x.hole)===(missionImport?i+1:Number(c.holeNumbers?.[i]??i+1)))||(missionImport?null:hd[i]),'fairway')),
+    girDirections:arr('gir_direction').map((v,i)=>normalizeDirection(v)||holeDirection(hd.find(x=>Number(x.hole)===(missionImport?i+1:Number(c.holeNumbers?.[i]??i+1)))||(missionImport?null:hd[i]),'gir')),
     source:r.source_app||'18Birdies',
     importConfidence:parsed.confidence??null,
     supabaseImportId:importId||null
@@ -6721,14 +6832,14 @@ if(typeof window.grInstallTestGuards==='function')window.grInstallTestGuards();
 initializeAuth();
 
 </script>
-  <script src="platoon-recap-shared.js?v=251"></script>
+  <script src="platoon-recap-shared.js?v=252"></script>
   <script src="platoon-mission-core.js?v=249"></script>
   <script src="platoon-hq-records.js?v=245"></script>
   <script src="platoons-v15-real.js?v=251"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>
   <script src="dev-mobile-pregame-form-core.js?v=7"></script>
   <script src="dev-v15.5-results.js?v=190&x=181"></script>
-<script src="past-mission-import.js?v=250"></script>
+<script src="past-mission-import.js?v=251"></script>
 <script src="mission-delete.js?v=4"></script>
 </body>
 </html>
