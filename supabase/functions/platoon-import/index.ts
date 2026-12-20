@@ -857,7 +857,7 @@ async function ensureMissionCourse(supabase:any,seed:any,mission:any){
     return hit;
   }
   const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
-  const holes=holeRows.length||18;
+  const holes=18;
   const id=courseSlug(`${name}-mission-${holes}`);
   const row={
     id,name,base_name:name,tees:"Unknown",yardage:0,slope:null,rating:null,par:null,
@@ -915,11 +915,21 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         const {data:existing,error:exErr}=await supabase.from("golfiq_rounds")
           .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
         if(exErr)throw exErr;
-        if(existing){saved++;continue}
+        if(existing){
+          const {data:row}=await supabase.from("golfiq_rounds").select("id,scores,holes").eq("id",existing.id).maybeSingle();
+          const priorScores=Array.isArray(row?.scores)?row.scores:[];
+          const nextScores=Array.from({length:18},(_,i)=>{
+            const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
+            const incoming=h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
+            return priorScores[i]!=null&&priorScores[i]!==""?priorScores[i]:incoming;
+          });
+          await supabase.from("golfiq_rounds").update({holes:18,scores:nextScores,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
+          saved++;
+          continue;
+        }
         const course=await ensureMissionCourse(supabase,seed,mission);
-        const maxHole=holeRows.reduce((n:number,h:any)=>Math.max(n,Number(h?.hole)||0),0);
-        // Only front nine captured, but gross is an 18-hole total → keep an 18-hole round.
-        const holes=(!hasHoleScores||maxHole>9||holeRows.length>9||(gross!=null&&gross>=60))?18:Math.max(holeRows.length,9);
+        // Hole scores are optional detail. The personal round length is the course length.
+        const holes=18;
         const seedScores=Array.from({length:holes},(_,i)=>{
           const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
           return h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;

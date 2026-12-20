@@ -5614,6 +5614,7 @@ function finishBootstrapUi(syncLabel='Synced',syncOk=true){
   ensureCoursesForOrphanRounds();
   consolidateDuplicateCourses();
   try{repairMissionRoundHoleCounts()}catch(e){console.warn('Mission round hole repair failed',e)}
+  try{collapseDuplicateMissionPersonalRounds()}catch(e){console.warn('Duplicate round collapse failed',e)}
   try{scrubCorruptRoundTotals()}catch(e){console.warn('Corrupt round scrub failed',e)}
   setTopbarDisplayName(db.player.username||db.player.name||'golfer');
   let savedCourse=null;
@@ -5934,7 +5935,8 @@ function findCourseForImport(r){
   const clubKey=clubIdentityKey(expanded.baseName||expanded.course_name||r.course_name||'');
   if(!clubKey)return null;
   const tee=teeIdentityKey(expanded.tees||r.tees);
-  const wantHoles=Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null;
+  const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
+  const wantHoles=missionImport?18:(Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null);
   const sameClub=(db.courses||[]).filter(c=>{
     if(!c)return false;
     if(clubIdentityKey(c.baseName||c.name)!==clubKey)return false;
@@ -5975,15 +5977,23 @@ function findCourseForImport(r){
 function createCourseFromImport(r){
   const hd=(r.holes_detail||r.hole_details||[]).slice().sort((a,b)=>Number(a.hole)-Number(b.hole));
   // Default to 18 when the scorecard shell is missing — still keep the course in the dropdown.
-  const holes=Number(r.holes)||hd.length||18;
+  const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
+  // Mission rounds follow the 18-hole course. Other imports keep the scorecard length.
+  const holes=missionImport?18:(Number(r.holes)||hd.length||18);
   if(!r.course_name)return null;
   if(typeof window.grCleanCourseName==='function')r={...r,course_name:window.grCleanCourseName(r.course_name)};
   const expanded=expandTeeOnlyCourseName(r.course_name,r.tees);
   const club=expanded.baseName||expanded.course_name;
 
-  const holeNumbers=hd.length?hd.map(h=>Number(h.hole)):Array.from({length:holes},(_,i)=>i+1);
-  const pars=hd.length?hd.map(h=>h.par==null?null:Number(h.par)):Array(holes).fill(null);
-  const handicaps=hd.length?hd.map(h=>h.handicap==null?null:Number(h.handicap)):Array(holes).fill(null);
+  const holeNumbers=Array.from({length:holes},(_,i)=>i+1);
+  const pars=Array.from({length:holes},(_,i)=>{
+    const h=hd.find(x=>Number(x.hole)===i+1);
+    return h&&h.par!=null?Number(h.par):null;
+  });
+  const handicaps=Array.from({length:holes},(_,i)=>{
+    const h=hd.find(x=>Number(x.hole)===i+1);
+    return h&&h.handicap!=null?Number(h.handicap):null;
+  });
 
   // We can safely create the course shell even if a few course-level fields are unknown.
   const par=Number.isFinite(Number(r.course_par))?Number(r.course_par):
@@ -6043,9 +6053,8 @@ function findExistingRoundForParsed(pr){
     const cc=db.courses.find(c=>c.id===x.courseId);
     const dateOk=String(x.date||'')===wantedDate;
     const grossOk=Number(x.gross)===wantedGross;
-    const holesOk=!wantedHoles||!x.holes||Number(x.holes)===wantedHoles;
     const courseOk=courseNameScore(r.course_name,cc?.baseName||cc?.name)>=58;
-    return dateOk&&grossOk&&holesOk&&courseOk;
+    return dateOk&&grossOk&&courseOk;
   })||null;
 }
 
@@ -6100,15 +6109,16 @@ function fillBlankArray(dst,src){
   return out;
 }
 /** Build the import payload used for Mission → Rounds claims (hole scorecards only). */
+/** Mission rounds use the course length. Captured holes are data, not the round length. */
 function missionRoundHoleCount(seedOrRound){
+  const explicit=Number(seedOrRound?.holes_count||seedOrRound?.course_holes);
+  if(explicit===9)return 9;
   const holeRows=Array.isArray(seedOrRound?.holes)?seedOrRound.holes
     :(Array.isArray(seedOrRound?.holes_detail)?seedOrRound.holes_detail:[]);
   const maxHole=holeRows.reduce((n,h)=>Math.max(n,Number(h?.hole)||0),0);
-  const gross=Number(seedOrRound?.gross??seedOrRound?.gross_score);
-  // Front-nine-only Mission cards still belong to an 18-hole round when the gross is an 18-hole total.
-  if(maxHole>9||holeRows.length>9)return 18;
-  if(Number.isFinite(gross)&&gross>=60)return 18;
-  return holeRows.length||Number(seedOrRound?.holes)||18;
+  if(maxHole>9)return 18;
+  // Default Mission play is 18 holes. A partial front-nine card does not make a 9-hole round.
+  return 18;
 }
 function padRoundHoleArrays(r,holes){
   if(!r)return r;
@@ -6126,9 +6136,9 @@ function repairMissionRoundHoleCounts(){
     if(!r)continue;
     const missionish=!!(r.missionFingerprint||r.missionId||r.limitedFromMission||/mission/i.test(String(r.source||'')));
     if(!missionish)continue;
-    const want=missionRoundHoleCount({holes:r.scores?.map((score,i)=>({hole:i+1,score})),gross:r.gross});
+    const want=missionRoundHoleCount({holes:r.scores?.map((score,i)=>({hole:i+1,score}))});
     if(Number(r.holes)===want)continue;
-    if(want===18&&Number(r.holes)===9&&Number(r.gross)>=60){
+    if(want===18&&Number(r.holes)!==18){
       padRoundHoleArrays(r,18);
       changed++;
     }
@@ -6191,11 +6201,14 @@ function collapseDuplicateMissionPersonalRounds(){
   const keyOf=r=>{
     const date=String(r?.date||'');
     if(!date)return '';
-    const course=String(r?.courseId||'').trim().toLowerCase()
-      ||String(r?.courseName||r?.course_name||'').trim().toLowerCase();
+    const cc=db.courses.find(c=>String(c.id)===String(r.courseId));
+    const raw=cc?.baseName||cc?.name||r?.courseName||r?.course_name||'';
+    const course=(typeof window.grCleanCourseName==='function'?window.grCleanCourseName(raw):raw)
+      .trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
     const gross=Number.isFinite(Number(r?.gross))?Number(r.gross):'';
-    const net=Number.isFinite(Number(r?.net))?Number(r.net):'';
-    return `${date}|${course}|${gross}|${net}`;
+    // Same player, same day, same course, same score = one Mission round, even if hole counts differ.
+    if(missionish(r)||r?.missionFingerprint||r?.missionId)return `${date}|${course}|${gross}`;
+    return '';
   };
   const groups=new Map();
   for(const r of db.rounds){
@@ -6228,8 +6241,15 @@ function collapseDuplicateMissionPersonalRounds(){
     }
   }
   if(!drop.size)return {removed:0};
+  const dropped=db.rounds.filter(r=>drop.has(r.id));
   db.rounds=db.rounds.filter(r=>!drop.has(r.id));
   try{if(typeof saveDbLocal==='function')saveDbLocal()}catch(e){console.warn('mission round collapse save',e)}
+  if(typeof callImportFunction==='function'&&!window.grTestEnvActive){
+    for(const twin of dropped){
+      if(!twin?.supabaseImportId)continue;
+      Promise.resolve(callImportFunction({action:'delete',id:twin.supabaseImportId})).catch(e=>console.warn('duplicate round delete failed',e));
+    }
+  }
   return {removed:drop.size};
 }
 window.grCollapseDuplicateMissionPersonalRounds=collapseDuplicateMissionPersonalRounds;
