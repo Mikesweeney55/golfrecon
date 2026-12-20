@@ -979,24 +979,48 @@ async function bootstrapCore(supabase, user) {
       c.id,
       c
     ]));
-  const rounds = (roundsRes.data || []).map((r)=>{
+  const rounds = [];
+  for (const r of (roundsRes.data || [])){
       const sourceKey = r.source_key || null;
       const missionFingerprint = typeof sourceKey === "string" && sourceKey.startsWith("mission:") ? sourceKey.slice("mission:".length) : null;
       const scores = r.scores || [];
       const hasHoleScores = scores.some((s)=>s != null && s !== "" && Number.isFinite(Number(s)));
       const limitedFromMission = !!(missionFingerprint || /mission/i.test(String(r.source || ""))) && !hasHoleScores;
-      return {
+      let holes = r.holes;
+      let roundScores = scores;
+      let fairways = r.fairways || [];
+      let gir = r.gir || [];
+      let putts = r.putts || [];
+      // Mission imports that only captured the front nine were saved as 9-hole rounds
+      // and then hidden by the default 18-hole Rounds filter.
+      if (Number(holes) === 9 && Number(r.gross) >= 60 && (missionFingerprint || /mission/i.test(String(r.source || "")))) {
+        holes = 18;
+        const pad = (arr)=>Array.from({length: 18}, (_, i)=>(Array.isArray(arr) ? arr[i] : null) ?? null);
+        roundScores = pad(scores);
+        fairways = pad(fairways);
+        gir = pad(gir);
+        putts = pad(putts);
+        await supabase.from("golfiq_rounds").update({
+          holes: 18,
+          scores: roundScores,
+          fairways,
+          gir,
+          putts,
+          updated_at: new Date().toISOString()
+        }).eq("id", r.id).eq("user_id", user.id);
+      }
+      rounds.push({
         id: r.id,
         date: r.played_on,
         courseId: r.course_id,
         gross: r.gross,
         net: r.net,
         scoreToPar: r.score_to_par == null ? null : Number(r.score_to_par),
-        holes: r.holes,
-        scores,
-        fairways: r.fairways || [],
-        gir: r.gir || [],
-        putts: r.putts || [],
+        holes,
+        scores: roundScores,
+        fairways,
+        gir,
+        putts,
         chips: r.chips || [],
         sand: r.sand || [],
         penalties: r.penalties || [],
@@ -1008,8 +1032,8 @@ async function bootstrapCore(supabase, user) {
         sourceKey,
         missionFingerprint,
         limitedFromMission
-      };
-    });
+      });
+  }
   const puttingDetails = (putRes.data || []).map((p)=>({
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,

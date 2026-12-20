@@ -917,7 +917,9 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         if(exErr)throw exErr;
         if(existing){saved++;continue}
         const course=await ensureMissionCourse(supabase,seed,mission);
-        const holes=hasHoleScores?Math.max(holeRows.length,9):18;
+        const maxHole=holeRows.reduce((n:number,h:any)=>Math.max(n,Number(h?.hole)||0),0);
+        // Only front nine captured, but gross is an 18-hole total → keep an 18-hole round.
+        const holes=(!hasHoleScores||maxHole>9||holeRows.length>9||(gross!=null&&gross>=60))?18:Math.max(holeRows.length,9);
         const seedScores=Array.from({length:holes},(_,i)=>{
           const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
           return h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;

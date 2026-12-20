@@ -2644,6 +2644,7 @@ async function setGlobalCourse(id){
     repairKnownCourseLabels();
     ensureCoursesForOrphanRounds();
     consolidateDuplicateCourses();
+    try{repairMissionRoundHoleCounts()}catch(e){console.warn('Mission round hole repair failed',e)}
     try{await scrubCorruptRoundTotals()}catch(e){console.warn('Corrupt round scrub failed',e)}
     if(!db.courses.some(c=>c.id===id)) state.selectedCourseId=db.courses[0]?.id||null;
     if(state.gameCourseId!=='all') state.gameCourseId=state.selectedCourseId;
@@ -5612,6 +5613,7 @@ function finishBootstrapUi(syncLabel='Synced',syncOk=true){
   repairKnownCourseLabels();
   ensureCoursesForOrphanRounds();
   consolidateDuplicateCourses();
+  try{repairMissionRoundHoleCounts()}catch(e){console.warn('Mission round hole repair failed',e)}
   try{scrubCorruptRoundTotals()}catch(e){console.warn('Corrupt round scrub failed',e)}
   setTopbarDisplayName(db.player.username||db.player.name||'golfer');
   let savedCourse=null;
@@ -6098,9 +6100,45 @@ function fillBlankArray(dst,src){
   return out;
 }
 /** Build the import payload used for Mission → Rounds claims (hole scorecards only). */
+function missionRoundHoleCount(seedOrRound){
+  const holeRows=Array.isArray(seedOrRound?.holes)?seedOrRound.holes
+    :(Array.isArray(seedOrRound?.holes_detail)?seedOrRound.holes_detail:[]);
+  const maxHole=holeRows.reduce((n,h)=>Math.max(n,Number(h?.hole)||0),0);
+  const gross=Number(seedOrRound?.gross??seedOrRound?.gross_score);
+  // Front-nine-only Mission cards still belong to an 18-hole round when the gross is an 18-hole total.
+  if(maxHole>9||holeRows.length>9)return 18;
+  if(Number.isFinite(gross)&&gross>=60)return 18;
+  return holeRows.length||Number(seedOrRound?.holes)||18;
+}
+function padRoundHoleArrays(r,holes){
+  if(!r)return r;
+  const pad=(arr)=>Array.from({length:holes},(_,i)=>Array.isArray(arr)?(arr[i]??null):null);
+  r.holes=holes;
+  r.scores=pad(r.scores);
+  r.fairways=pad(r.fairways);
+  r.gir=pad(r.gir);
+  r.putts=pad(r.putts);
+  return r;
+}
+function repairMissionRoundHoleCounts(){
+  let changed=0;
+  for(const r of (db.rounds||[])){
+    if(!r)continue;
+    const missionish=!!(r.missionFingerprint||r.missionId||r.limitedFromMission||/mission/i.test(String(r.source||'')));
+    if(!missionish)continue;
+    const want=missionRoundHoleCount({holes:r.scores?.map((score,i)=>({hole:i+1,score})),gross:r.gross});
+    if(Number(r.holes)===want)continue;
+    if(want===18&&Number(r.holes)===9&&Number(r.gross)>=60){
+      padRoundHoleArrays(r,18);
+      changed++;
+    }
+  }
+  if(changed)try{saveDbCache()}catch{}
+  return changed;
+}
 function missionSeedToParsed(seed){
   const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
-  const holes=holeRows.length||18;
+  const holes=missionRoundHoleCount({holes:holeRows,gross:seed?.gross});
   return {
     confidence:seed?.limited?0.55:1,
     round:{
