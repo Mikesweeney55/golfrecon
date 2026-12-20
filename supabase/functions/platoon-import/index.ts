@@ -778,7 +778,7 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
       platoon_id:platoonId,created_by:user.id,client_key:clientKey,title:text(mission?.title)||null,
       mission_type:["skirmish","battle","war"].includes(mission?.type)?mission.type:"battle",
       status:["planned","ready","completed","cancelled"].includes(mission?.status)?mission.status:"planned",
-      played_on:text(mission?.date),tee_time:text(mission?.teeTime)||null,course_id:text(mission?.courseId)||null,
+      played_on:text(mission?.date)||null,tee_time:text(mission?.teeTime)||null,course_id:text(mission?.courseId)||null,
       location_name:text(mission?.locationName)||"Location TBD",format:text(mission?.format)||null,rules_notes:text(mission?.notes)||null,
       results_snapshot:Array.isArray(mission?.results)?mission.results:null,updated_at:new Date().toISOString()
     };
@@ -790,6 +790,14 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
       const {data:part,error:pErr}=await supabase.from("golfrecon_mission_participants").select("id").eq("mission_id",missionId).eq("platoon_member_id",memberId).maybeSingle();
       if(pErr)throw pErr;
       if(!part){const {error}=await supabase.from("golfrecon_mission_participants").insert({mission_id:missionId,platoon_member_id:memberId,participant_status:"playing"});if(error)throw error}
+    }
+    const wanted=new Set((Array.isArray(mission?.participants)?mission.participants:[]).map((key:any)=>memberIdByKey.get(key)).filter(Boolean));
+    const {data:parts,error:partsErr}=await supabase.from("golfrecon_mission_participants").select("id,platoon_member_id").eq("mission_id",missionId);
+    if(partsErr)throw partsErr;
+    for(const part of (parts||[])){
+      if(wanted.has(part.platoon_member_id))continue;
+      const {error:dropErr}=await supabase.from("golfrecon_mission_participants").delete().eq("id",part.id);
+      if(dropErr)throw dropErr;
     }
   }
   // Reconcile: Missions removed locally (e.g. twin outing collapsed) must leave the server too.

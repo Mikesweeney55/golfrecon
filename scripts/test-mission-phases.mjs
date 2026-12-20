@@ -164,6 +164,25 @@ const past = w.grBuildCompletedMissionFromImport({
 });
 assert(past.ok&&past.mission.status==='completed'&&past.mission.results[0].net===70, 'past mission import builder');
 
+/* War setup creates round shells that stay linked and can be dated later */
+const warShellPlatoon = {id:'t',name:'My Time',members,missions:[]};
+const warSave = w.grSyncWarSchedule(warShellPlatoon,{
+  title:'My Time Masters',date:'2026-12-20',endDate:'2027-02-07',format:'Points',
+  participants:['chief','sully'],guests:['Chuck Guest'],notes:''
+},[
+  {title:'Round 1',date:'',locationName:'Course TBD'},
+  {title:'Round 2',date:'2027-01-10',locationName:'Four Oaks',teeTime:'08:10'}
+]);
+assert(warSave.ok&&warSave.rounds.length===2, 'war save creates two round shells');
+assert(warSave.rounds.some(r=>r.title==='Round 1'&&r.date===''&&r.locationName==='Course TBD'), 'undated war round stays a shell');
+assert(warSave.rounds.every(r=>String(r.notes||'').includes(`[[GR_WAR:${warSave.war.id}]]`)), 'war rounds keep the war link');
+assert(warSave.rounds[1].participants.includes('chief')&&warSave.war.guests.includes('Chuck Guest'), 'war field copies onto each round');
+const previewA = w.grBuildMissionPreview(warShellPlatoon, warSave.rounds[1]);
+const previewB = w.grBuildMissionPreview(p, friday);
+assert(previewA.brief&&previewB.brief&&previewA.brief!==previewB.brief, 'pre-mission briefs differ by field and course');
+assert(/My Time Masters/.test(previewA.brief)&&/Chuck Guest/.test(previewA.brief), 'war brief names the war and the guest');
+assert(!/warm-up/.test(previewA.brief)&&!/warm-up/.test(previewB.brief), 'briefs no longer share the canned closer');
+
 /* Preview uses only prior official history */
 const upcoming = {
   id:'mission-upcoming-four-oaks',title:'Next Four Oaks',date:'2099-08-01',teeTime:'08:00',

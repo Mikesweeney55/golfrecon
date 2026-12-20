@@ -483,27 +483,40 @@ function afterActionLines(p,m,rows,detail,hi){
   if(hi.net.length){
     const score=Number(hi.net[0].net);
     if(hi.net.length>1){
-      lines.push(`${namesOf(p,hi.net,false,m)} finished dead even at net ${score}. Nobody gets to talk too much.`);
+      lines.push(`${namesOf(p,hi.net,false,m)} tied for low net at ${score}.`);
     }else{
       const runner=rows.filter(r=>finite(r.net)&&r!==hi.net[0]).sort((a,b)=>Number(a.net)-Number(b.net))[0];
       const margin=runner?Number(runner.net)-score:null;
-      lines.push(`${labeledName(p,m,hi.net[0].player_name)} grabbed low net at ${score}${margin>0?`, ${margin} shot${margin===1?'':'s'} clear of ${labeledName(p,m,runner.player_name)}`:''}. Mission accomplished; complaints can wait until the parking lot.`);
+      lines.push(`${labeledName(p,m,hi.net[0].player_name)} posted low net ${score}${margin>0?`, ${margin} shot${margin===1?'':'s'} ahead of ${labeledName(p,m,runner.player_name)} (${Number(runner.net)})`:''}.`);
     }
   }
+  if(hi.gross.length&&(!hi.net.length||labeledName(p,m,hi.gross[0].player_name)!==labeledName(p,m,hi.net[0]?.player_name))){
+    lines.push(`${namesOf(p,hi.gross,false,m)} had low gross at ${Number(hi.gross[0].gross)}.`);
+  }
+  if(hi.topPoints.length){
+    const pts=Number(hi.topPoints[0].raw_points);
+    const tied=rows.filter(r=>Number(r.raw_points)===pts);
+    lines.push(`${tied.map(r=>labeledName(p,m,r.player_name)).join(' & ')} took the most My Time points with ${pts}.`);
+  }
   if(hi.birds.length){
-    const birdBits=hi.birds.map(x=>`${labeledDetailName(p,m,x.r)} struck on ${x.s.birds.map(h=>`#${h.hole}`).join(', ')}`).join('; ');
-    lines.push(`${birdBits}.${hi.birds.length>1?' Birdie belt stays in the case — nobody gets it outright.':''}`);
+    const birdBits=hi.birds.map(x=>`${labeledDetailName(p,m,x.r)} birdied ${x.s.birds.map(h=>`#${h.hole}`).join(', ')}`).join('; ');
+    lines.push(`${birdBits}.`);
   }
   if(hi.back.length){
-    lines.push(`${namesOf(p,hi.back,true,m)} closed the strongest with a ${hi.back[0].s.back} on the back. Somebody finally read the mission brief.`);
+    lines.push(`${namesOf(p,hi.back,true,m)} played the best back nine, ${hi.back[0].s.back}.`);
   }
   if(hi.clean.length){
-    lines.push(`${namesOf(p,hi.clean,true,m)} kept the card most civilized with ${hi.clean[0].s.doubles.length} double-or-worse hole${hi.clean[0].s.doubles.length===1?'':'s'}.`);
+    const n=hi.clean[0].s.doubles.length;
+    lines.push(`${namesOf(p,hi.clean,true,m)} had the fewest doubles or worse: ${n}.`);
+  }
+  const blow=detail.filter(x=>x.s.doubles.length).sort((a,b)=>b.s.doubles.length-a.s.doubles.length)[0];
+  if(blow&&blow.s.doubles.length>=2){
+    lines.push(`${labeledDetailName(p,m,blow.r)} had ${blow.s.doubles.length} doubles or worse, the most in the field.`);
   }
   if(!detail.some(x=>x.s.holes.length)){
     lines.push('Hole-by-hole detail is still limited, so this recap stays with the official results.');
   }
-  return lines.slice(0,5);
+  return lines.slice(0,8);
 }
 
 function standingsTableMarkup(p,m){

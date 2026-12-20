@@ -62,6 +62,7 @@ jobs:
           }
           apply_sql supabase/platoons-v4-hq-meta.sql hqmeta
           apply_sql supabase/platoons-v5-invite-email.sql inviteemail
+          apply_sql supabase/platoons-v6-war-shell-date.sql wardate
 
   deploy:
     runs-on: ubuntu-latest
