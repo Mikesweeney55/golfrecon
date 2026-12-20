@@ -839,16 +839,23 @@ async function ensureMissionCourse(supabase:any,seed:any,mission:any){
     const {data}=await supabase.from("golfiq_courses").select("*").eq("id",courseId).maybeSingle();
     if(data)return data;
   }
-  const name=text(seed?.course_name)||text(mission?.locationName)||"Mission Course";
+  const name=cleanParsedCourseName(seed?.course_name)||cleanParsedCourseName(mission?.locationName)||"Mission Course";
   const {data:courses,error}=await supabase.from("golfiq_courses").select("id,name,base_name,par,hole_numbers,tees");
   if(error)throw error;
   const norm=name.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const hit=(courses||[]).find((c:any)=>{
-    const n=String(c.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-    const b=String(c.base_name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    const n=String(cleanParsedCourseName(c.name)||c.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    const b=String(cleanParsedCourseName(c.base_name)||c.base_name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
     return n===norm||b===norm||(norm.length>=6&&(n.includes(norm)||norm.includes(n)));
   });
-  if(hit)return hit;
+  if(hit){
+    const cleanHit=cleanParsedCourseName(hit.name)||cleanParsedCourseName(hit.base_name);
+    if(cleanHit&&(hit.name!==cleanHit||hit.base_name!==cleanHit)){
+      await supabase.from("golfiq_courses").update({name:cleanHit,base_name:cleanHit,updated_at:new Date().toISOString()}).eq("id",hit.id);
+      hit.name=cleanHit;hit.base_name=cleanHit;
+    }
+    return hit;
+  }
   const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
   const holes=holeRows.length||18;
   const id=courseSlug(`${name}-mission-${holes}`);
