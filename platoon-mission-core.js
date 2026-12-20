@@ -341,10 +341,11 @@ function prepareMissionDraft(input,opts={}){
   const existing=opts.existing||null;
   const title=String(input?.title||'').trim()||(existing?.title||'Mission');
   const date=String(input?.date||'').trim();
-  if(!date)return {ok:false,error:'Choose a Mission date.'};
+  const allowShell=!!opts.allowShell;
+  if(!date&&!allowShell)return {ok:false,error:'Choose a Mission date.'};
   const rawCourse=String(input?.locationName||'').trim();
-  const locationName=cleanCourse(rawCourse||existing?.locationName||'');
-  if(!locationName||locationName==='Course TBD'&&!rawCourse&&!existing?.locationName){
+  const locationName=cleanCourse(rawCourse||existing?.locationName||(allowShell?'Course TBD':''));
+  if(!allowShell&&(!locationName||locationName==='Course TBD'&&!rawCourse&&!existing?.locationName)){
     return {ok:false,error:'Choose a course or enter a location.'};
   }
   const participants=Array.isArray(input?.participants)?[...new Set(input.participants.map(String))]:(existing?.participants||[]);
@@ -838,35 +839,64 @@ function guestsFromMission(m){
   try{return (JSON.parse(hit[1])||[]).map(g=>String(g||'').trim()).filter(Boolean)}catch{return []}
 }
 
-function wittyPreviewBrief(p,m,{course,cadets,guests,prior,rivals,eagleNames}){
+function briefHash(text){
+  let n=0;
+  for(const ch of String(text||''))n=(n*33+ch.charCodeAt(0))>>>0;
+  return n;
+}
+function recentForm(p,cadets,beforeDate){
+  const done=(p?.missions||[]).filter(x=>x&&x.type!=='war'&&x.status==='completed'&&(!beforeDate||String(x.date||'')<String(beforeDate)));
+  return cadets.map(name=>{
+    const nets=[];
+    for(const mission of done){
+      const row=normalizeOfficialResults(mission.results||[]).find(r=>canon(p,r.player_name)?.name===name);
+      if(row&&finite(row.net))nets.push({date:mission.date,net:Number(row.net),course:cleanCourse(mission.locationName||'')});
+    }
+    nets.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    const recent=nets.slice(0,3);
+    const avg=recent.length?Math.round(recent.reduce((s,x)=>s+x.net,0)/recent.length*10)/10:null;
+    return {name,recent,avg,last:recent[0]||null};
+  }).filter(x=>x.recent.length);
+}
+function wittyPreviewBrief(p,m,{course,cadets,guests,prior,rivals,eagleNames,form,war}){
   const field=[...cadets,...guests.map(g=>`${g} (Guest)`)];
-  const n=field.length;
-  const courseBit=course||'wherever the GPS gives up';
-  const open=n
-    ? `Tee sheet at ${courseBit} features ${n} hopeful${n===1?'':'s'} who somehow all swear this is "just a friendly."`
-    : `Tee sheet at ${courseBit} is somehow empty, which is either a scheduling miracle or a mass no-show rehearsal.`;
-  let cast;
-  if(!n)cast='Nobody signed up, so the trash talk will have to trash-talk itself.';
-  else if(n===1)cast=`Solo act: ${field[0]} gets the rare privilege of losing an argument with their own scorecard.`;
-  else if(n===2)cast=`Head-to-head billing: ${field[0]} vs ${field[1]} — two people, one shared delusion about who owns the short stick.`;
-  else{
-    const head=field.slice(0,-1).join(', ');
-    const last=field[field.length-1];
-    cast=`The traveling circus is ${head}, and ${last} — a lineup that looks confident until the first tee shot finds a tree with a name.`;
+  const courseBit=course&&course!=='Course TBD'?course:'a course still to be named';
+  const when=m?.date?m.date:'a date still open';
+  const seed=briefHash(`${m?.id||''}|${courseBit}|${when}|${field.join(',')}`);
+  const opens=[
+    `${when} at ${courseBit}: ${field.length||0} on the sheet${field.length?` — ${field.join(', ')}`:''}.`,
+    `The card for ${courseBit} is set for ${when}${field.length?` with ${field.join(', ')}`:''}.`,
+    `${courseBit} gets this group on ${when}${m?.teeTime?` at ${m.teeTime}`:''}.`
+  ];
+  const parts=[opens[seed%opens.length]];
+  if(war?.title){
+    const standing=war.leader?`${war.leader} leads the War${war.gap!=null?` by ${war.gap}`:''}`:'the War board is still blank';
+    parts.push(`This is ${war.title}${war.round?`, round ${war.round}${war.rounds?` of ${war.rounds}`:''}`:''}. ${standing}.`);
   }
-  let hist;
-  if(!prior.length)hist=`No Platoon receipts at this track yet, so everyone gets to invent a personal legend in real time.`;
-  else if(rivals[0]){
+  if(!prior.length){
+    parts.push(`No completed Platoon round is on file at ${courseBit}, so the first card here becomes the record.`);
+  }else{
     const top=rivals[0];
-    hist=`Historically, ${top.name} has milked ${top.points} My Time Point${top.points===1?'':'s'} here across ${top.starts} start${top.starts===1?'':'s'}${top.wins?` and ${top.wins} win${top.wins===1?'':'s'}`:''} — which they will mention by hole 2 whether asked or not.`;
-  }else hist=`This field has ${prior.length} prior Platoon round${prior.length===1?'':'s'} at ${courseBit}, and somehow learned almost nothing from any of them.`;
-  let jab;
-  if(guests.length&&cadets.length)jab=`Cadets brought ${guests.length===1?'a guest':'guests'} (${guests.slice(0,3).join(', ')}), presumably as fresh witnesses / scapegoats.`;
-  else if(guests.length)jab=`It's an all-guest special — no home cooking, just visiting chaos.`;
-  else if(eagleNames.length)jab=`Somewhere in the archives ${eagleNames[0]} actually made an eagle here, which will be weaponized as personality.`;
-  else jab=`Expect early bravado, mid-round silence, and a post-round debate about "conditions" that somehow never includes the swing.`;
-  const close=`Lock it, laugh first, and remember: My Time Points don't care about your warm-up.`;
-  return [open,cast,hist,jab,close].join(' ');
+    const best=rivals.filter(x=>x.bestNet!=null).sort((a,b)=>a.bestNet-b.bestNet)[0];
+    const bits=[`${prior.length} earlier Platoon round${prior.length===1?'':'s'} at ${courseBit}`];
+    if(top)bits.push(`${top.name} has ${top.points} point${top.points===1?'':'s'} from ${top.starts} start${top.starts===1?'':'s'}${top.wins?` and ${top.wins} win${top.wins===1?'':'s'}`:''}`);
+    if(best)bits.push(`best net in this field is ${best.name} at ${best.bestNet}`);
+    parts.push(bits.join('. ')+'.');
+  }
+  const hot=(form||[]).filter(x=>x.avg!=null).sort((a,b)=>a.avg-b.avg);
+  if(hot.length){
+    const lead=hot[0],cold=hot[hot.length-1];
+    const formBit=hot.length===1
+      ? `${lead.name} arrives off a recent net average of ${lead.avg}${lead.last?` (${lead.last.net} last time, ${lead.last.course})`:''}.`
+      : `${lead.name} has the better recent net average (${lead.avg}); ${cold.name} is next in that sample at ${cold.avg}.`;
+    parts.push(formBit);
+  }else if(cadets.length){
+    parts.push(`No recent net scores are on file for ${cadets.slice(0,3).join(', ')}, so this round starts the sample.`);
+  }
+  if(guests.length)parts.push(`Guest${guests.length===1?'':'s'} on this tee sheet: ${guests.join(', ')}.`);
+  if(eagleNames.length)parts.push(`Eagle already on the books here for this field: ${eagleNames.slice(0,3).join(', ')}.`);
+  if(m?.format)parts.push(`Format is ${m.format}.`);
+  return parts.join(' ');
 }
 
 function buildMissionPreview(p,m){
@@ -933,7 +963,30 @@ function buildMissionPreview(p,m){
   }
   if(eagleBits.length)lines.push(`Eagles on record for this field here: ${[...new Set(eagleBits)].slice(0,4).join(', ')}.`);
 
-  const brief=wittyPreviewBrief(p,m,{course,cadets,guests,prior,rivals,eagleNames:[...new Set(eagleNames)]});
+  const form=recentForm(p,cadets,m?.date);
+  const warId=warIdFromNotes(m?.notes);
+  const warMission=warId?(p?.missions||[]).find(x=>x&&x.type==='war'&&String(x.id)===String(warId)):null;
+  let war=null;
+  if(warMission){
+    const kids=warChildMissions(p,warMission);
+    const idx=kids.findIndex(x=>String(x.id)===String(m?.id));
+    const board=warStandings(p,warMission);
+    const leader=board.rows?.[0];
+    const second=board.rows?.[1];
+    const mode=String(board.mode||'').toLowerCase();
+    let gap=null;
+    if(leader&&second){
+      if(mode.includes('net')&&leader.avgNet!=null&&second.avgNet!=null)gap=Math.round((second.avgNet-leader.avgNet)*10)/10;
+      else if(mode.includes('gross')&&leader.avgGross!=null&&second.avgGross!=null)gap=Math.round((second.avgGross-leader.avgGross)*10)/10;
+      else gap=Number(leader.points||0)-Number(second.points||0);
+    }
+    war={title:warMission.title||'War',round:idx>=0?idx+1:null,rounds:kids.length,leader:leader?.name||'',gap};
+  }
+  if(form.length){
+    const best=form.slice().sort((a,b)=>(a.avg??999)-(b.avg??999))[0];
+    if(best?.avg!=null)lines.push(`Recent net average for ${best.name}: ${best.avg} over the last ${best.recent.length} scored round${best.recent.length===1?'':'s'}.`);
+  }
+  const brief=wittyPreviewBrief(p,m,{course,cadets,guests,prior,rivals,eagleNames:[...new Set(eagleNames)],form,war});
 
   return {
     builtAt:new Date().toISOString(),
@@ -1000,47 +1053,165 @@ function warChildMissions(p,war){
   const wid=war?.id;
   return (p?.missions||[])
     .filter(m=>m&&m.type!=='war'&&warIdFromNotes(m.notes)===wid)
-    .sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    .sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999'))||String(a.teeTime||'').localeCompare(String(b.teeTime||'')));
 }
 
+function stampWarLink(mission,warId){
+  if(!mission)return mission;
+  const notes=String(mission.notes||'').replace(/\n?\[\[GR_WAR:[^\]]+\]\]/g,'').trim();
+  mission.notes=warId?`${notes}${notes?'\n':''}[[GR_WAR:${warId}]]`:notes;
+  return mission;
+}
+
+/**
+ * Save a War and the round shells that belong to it.
+ * Each round is a normal Mission: same date, course, field, and later results path.
+ * Incomplete rounds stay as shells (date/course can be filled later).
+ * Completed rounds are kept even if the editor omits them.
+ */
+function syncWarSchedule(p,warInput,rounds,opts={}){
+  if(!p)return {ok:false,error:'Platoon missing.'};
+  p.missions=Array.isArray(p.missions)?p.missions:[];
+  const existing=warInput?.id?findMission(p,warInput.id):null;
+  if(existing&&existing.type!=='war')return {ok:false,error:'That record is not a War.'};
+  const war=existing||{id:warInput?.id||uid('war'),type:'war',status:'planned',results:[]};
+  war.type='war';
+  war.title=String(warInput?.title||war.title||'War').trim()||'War';
+  war.date=String(warInput?.date||'').trim();
+  war.teeTime='';
+  war.locationName='Multi-course';
+  war.format=String(warInput?.format||war.format||'Points').trim()||'Points';
+  war.participants=Array.isArray(warInput?.participants)?[...new Set(warInput.participants.map(String))]:(war.participants||[]);
+  war.guests=Array.isArray(warInput?.guests)?warInput.guests.map(g=>String(g||'').trim()).filter(Boolean):(war.guests||[]);
+  const end=String(warInput?.endDate||'').trim();
+  const baseNotes=String(warInput?.notes!=null?warInput.notes:war.notes||'').replace(/\n?\[\[GR_WAR_END:[^\]]*\]\]/g,'').replace(/\n?\[\[GR_GUESTS:[\s\S]*?\]\]/g,'').trim();
+  war.notes=baseNotes;
+  if(war.guests.length)war.notes+=`${war.notes?'\n':''}[[GR_GUESTS:${JSON.stringify(war.guests)}]]`;
+  if(end)war.notes+=`${war.notes?'\n':''}[[GR_WAR_END:${end}]]`;
+  if(!existing)p.missions.push(war);
+  const kids=warChildMissions(p,war);
+  const keep=new Set();
+  const list=Array.isArray(rounds)?rounds:[];
+  for(let i=0;i<list.length;i++){
+    const round=list[i]||{};
+    const prev=round.id?kids.find(m=>String(m.id)===String(round.id)):null;
+    if(prev?.status==='completed'){keep.add(prev.id);continue}
+    const prepared=prepareMissionDraft({
+      id:prev?.id||round.id||uid('mission'),
+      title:String(round.title||'').trim()||`${war.title} · Round ${i+1}`,
+      date:String(round.date||'').trim(),
+      teeTime:String(round.teeTime||'').slice(0,5),
+      locationName:String(round.locationName||'').trim()||'Course TBD',
+      courseId:round.courseId||'',
+      format:String(round.format||war.format||'Stroke play (net)').trim(),
+      participants:Array.isArray(round.participants)&&round.participants.length?round.participants:war.participants,
+      guests:Array.isArray(round.guests)?round.guests:war.guests,
+      notes:prev?.notes||'',
+      type:prev?.type||'battle',
+      status:prev?.status||'planned',
+      league_points:prev?.league_points
+    },{existing:prev,allowShell:true});
+    if(!prepared.ok)return prepared;
+    const mission=prepared.mission;
+    stampWarLink(mission,war.id);
+    if(prev){
+      const idx=p.missions.findIndex(m=>String(m.id)===String(prev.id));
+      if(idx>=0)p.missions[idx]=Object.assign(prev,mission,{results:prev.results||[],status:prev.status||'planned'});
+    }else p.missions.push(mission);
+    keep.add(mission.id);
+  }
+  if(opts.replaceRounds!==false){
+    p.missions=p.missions.filter(m=>{
+      if(!m||m.type==='war'||warIdFromNotes(m.notes)!==war.id)return true;
+      if(keep.has(m.id))return true;
+      if(m.status==='completed'||(Array.isArray(m.results)&&m.results.length))return true;
+      return false;
+    });
+  }
+  return {ok:true,war,rounds:warChildMissions(p,war)};
+}
+
+function warScoreValue(row,mode){
+  if(String(mode||'').includes('gross'))return row?.gross;
+  if(String(mode||'').includes('net'))return row?.net;
+  return row?.points;
+}
 function warStandings(p,war){
-  const kids=warChildMissions(p,war).filter(m=>m.status==='completed');
+  const schedule=warChildMissions(p,war);
+  const kids=schedule.filter(m=>m.status==='completed');
   const mode=String(war?.format||'Points').toLowerCase();
-  // Union of players who actually posted an official result in any completed round.
   const map=new Map();
+  const ensure=(key,name,guest)=>{
+    const row=map.get(key)||{id:key,name,guest:!!guest,played:0,points:0,net:0,gross:0,nets:[],grosses:[],rounds:[]};
+    if(guest)row.guest=true;
+    map.set(key,row);
+    return row;
+  };
+  for(const id of (war?.participants||[])){
+    const mem=(p?.members||[]).find(x=>String(x.id)===String(id));
+    if(mem)ensure(mem.id,mem.name,false);
+  }
   for(const m of kids){
     for(const r of dedupeOfficialResults(m.results||[],p)){
       const mem=canon(p,r.player_name);
       const name=mem?.name||r.player_name||'Player';
       const key=mem?.id||String(name).toLowerCase();
       const guest=!mem&&(typeof window.grIsGuestPlayer==='function'?window.grIsGuestPlayer(p,m,r.player_name):true);
-      const row=map.get(key)||{id:key,name,guest:!!guest,played:0,points:0,net:0,gross:0,nets:[],grosses:[]};
-      if(guest)row.guest=true;
+      const row=ensure(key,name,guest);
       row.played+=1;
       row.points+=Number(r.raw_points||0);
       if(finite(r.net)){row.net+=Number(r.net);row.nets.push(Number(r.net))}
       if(finite(r.gross)){row.gross+=Number(r.gross);row.grosses.push(Number(r.gross))}
-      map.set(key,row);
     }
   }
-  const rows=[...map.values()].map(r=>({
-    ...r,
-    guest:!!r.guest,
-    avgNet:r.nets.length?r.net/r.nets.length:null,
-    avgGross:r.grosses.length?r.gross/r.grosses.length:null
-  }));
+  const rows=[...map.values()].map(r=>{
+    const rounds=schedule.map(m=>{
+      const hit=m.status==='completed'
+        ? dedupeOfficialResults(m.results||[],p).find(res=>{
+            const mem=canon(p,res.player_name);
+            const key=mem?.id||String(res.player_name||'').toLowerCase();
+            return key===r.id;
+          })
+        : null;
+      return {
+        missionId:m.id,
+        title:m.title||'Round',
+        date:m.date||'',
+        completed:m.status==='completed',
+        points:hit&&finite(hit.raw_points)?Number(hit.raw_points):null,
+        net:hit&&finite(hit.net)?Number(hit.net):null,
+        gross:hit&&finite(hit.gross)?Number(hit.gross):null
+      };
+    });
+    let running=0,seen=0;
+    const withRunning=rounds.map(cell=>{
+      const value=warScoreValue(cell,mode);
+      if(value!=null&&Number.isFinite(Number(value))){running+=Number(value);seen++}
+      return {...cell,running:seen?running:null};
+    });
+    return {
+      ...r,
+      guest:!!r.guest,
+      rounds:withRunning,
+      totalNet:r.nets.length?r.net:null,
+      totalGross:r.grosses.length?r.gross:null,
+      avgNet:r.nets.length?r.net/r.nets.length:null,
+      avgGross:r.grosses.length?r.gross/r.grosses.length:null,
+      running:mode.includes('gross')?(r.grosses.length?r.gross:null):mode.includes('net')?(r.nets.length?r.net:null):(r.played?r.points:null)
+    };
+  });
   rows.sort((a,b)=>{
     if(mode.includes('net')){
-      const an=a.avgNet==null?9999:a.avgNet,bn=b.avgNet==null?9999:b.avgNet;
+      const an=a.totalNet==null?9999:a.totalNet,bn=b.totalNet==null?9999:b.totalNet;
       return an-bn||b.played-a.played||a.name.localeCompare(b.name);
     }
     if(mode.includes('gross')){
-      const ag=a.avgGross==null?9999:a.avgGross,bg=b.avgGross==null?9999:b.avgGross;
+      const ag=a.totalGross==null?9999:a.totalGross,bg=b.totalGross==null?9999:b.totalGross;
       return ag-bg||b.played-a.played||a.name.localeCompare(b.name);
     }
     return b.points-a.points||b.played-a.played||a.name.localeCompare(b.name);
   });
-  return {kids,completed:kids.length,total:warChildMissions(p,war).length,mode,rows};
+  return {kids,schedule,completed:kids.length,total:schedule.length,mode,rows};
 }
 
 /**
@@ -1146,6 +1317,7 @@ window.grReopenMissionDraft=reopenMissionDraft;
 window.grPreviewFromMission=previewJsonOf;
 window.grWarChildMissions=warChildMissions;
 window.grWarStandings=warStandings;
+window.grSyncWarSchedule=syncWarSchedule;
 window.grFmtMyTimePoints=fmtMyTimePoints;
 window.grCountsForLeaguePoints=countsForLeaguePoints;
 window.grMyTimePointsStandings=myTimePointsStandings;

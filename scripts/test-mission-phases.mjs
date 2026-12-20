@@ -164,6 +164,25 @@ const past = w.grBuildCompletedMissionFromImport({
 });
 assert(past.ok&&past.mission.status==='completed'&&past.mission.results[0].net===70, 'past mission import builder');
 
+/* War setup creates round shells that stay linked and can be dated later */
+const warShellPlatoon = {id:'t',name:'My Time',members,missions:[]};
+const warSave = w.grSyncWarSchedule(warShellPlatoon,{
+  title:'My Time Masters',date:'2026-12-20',endDate:'2027-02-07',format:'Points',
+  participants:['chief','sully'],guests:['Chuck Guest'],notes:''
+},[
+  {title:'Round 1',date:'',locationName:'Course TBD'},
+  {title:'Round 2',date:'2027-01-10',locationName:'Four Oaks',teeTime:'08:10'}
+]);
+assert(warSave.ok&&warSave.rounds.length===2, 'war save creates two round shells');
+assert(warSave.rounds.some(r=>r.title==='Round 1'&&r.date===''&&r.locationName==='Course TBD'), 'undated war round stays a shell');
+assert(warSave.rounds.every(r=>String(r.notes||'').includes(`[[GR_WAR:${warSave.war.id}]]`)), 'war rounds keep the war link');
+assert(warSave.rounds[1].participants.includes('chief')&&warSave.war.guests.includes('Chuck Guest'), 'war field copies onto each round');
+const previewA = w.grBuildMissionPreview(warShellPlatoon, warSave.rounds[1]);
+const previewB = w.grBuildMissionPreview(p, friday);
+assert(previewA.brief&&previewB.brief&&previewA.brief!==previewB.brief, 'pre-mission briefs differ by field and course');
+assert(/My Time Masters/.test(previewA.brief)&&/Chuck Guest/.test(previewA.brief), 'war brief names the war and the guest');
+assert(!/warm-up/.test(previewA.brief)&&!/warm-up/.test(previewB.brief), 'briefs no longer share the canned closer');
+
 /* Preview uses only prior official history */
 const upcoming = {
   id:'mission-upcoming-four-oaks',title:'Next Four Oaks',date:'2099-08-01',teeTime:'08:00',
@@ -243,6 +262,9 @@ assert(ptsAt[1]['Mike Sweeney']?.points===4&&ptsAt[1]['Mike Sweeney']?.played===
 assert(ptsAt[2]['Mike Sweeney']?.points===5&&ptsAt[2]['Ryan Sweeney']?.points===6, 'after R2 cumulative');
 assert(ptsAt[3]['Mike Sweeney']?.points===6&&ptsAt[3]['Kevin Cunningham']?.points===5, 'after R3 cumulative');
 assert(ptsAt[4]['Mike Sweeney']?.points===10&&ptsAt[4]['Ryan Sweeney']?.points===8, 'after R4 cumulative');
+const mikeRounds=ptsAt[4]['Mike Sweeney']?.rounds||[];
+assert(mikeRounds.length===4&&mikeRounds[0].points===4&&mikeRounds[3].running===10, 'war board keeps each round and a running total');
+assert(ptsAt[3]['Ryan Sweeney']?.rounds?.[2]?.points==null&&ptsAt[3]['Ryan Sweeney']?.rounds?.[2]?.running===6, 'missed war round stays blank and does not change the running total');
 assert(ptsAt[4]['Josh Mankey']?.played===2&&ptsAt[4]['Josh Mankey']?.points===3, 'Josh missing rounds handled');
 assert(!ptsAt[1].Charlie, 'Charlie absent until he plays');
 

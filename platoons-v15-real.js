@@ -439,7 +439,7 @@ function courseMenuName(c){
   const n=c?.baseName||c?.name||'Course';
   return c?.tees?`${n} · ${c.tees}`:n;
 }
-function courseSelectMarkup(currentName,currentId){
+function courseSelectMarkup(currentName,currentId,selectId='grMCourse'){
   const curName=String(currentName||'').trim();
   const curId=String(currentId||'').trim();
   const opts=[];
@@ -461,7 +461,7 @@ function courseSelectMarkup(currentName,currentId){
       opts.push(`<option value="name:${E(n)}" ${(!curId&&curName===n)?'selected':''}>${E(n)}</option>`);
     });
   }catch{}
-  return `<select id="grMCourse" class="gr-mission-select"><option value="">Select course…</option>${opts.join('')}<option value="__gr_add_course__">＋ Add new course…</option></select>`;
+  return `<select id="${E(selectId)}" class="gr-mission-select"><option value="">Select course…</option>${opts.join('')}<option value="__gr_add_course__">＋ Add new course…</option></select>`;
 }
 function mapImportFormat(raw){
   const s=String(raw||'').trim();
@@ -656,10 +656,10 @@ function statusTag(m){
   return `<span class="gr-tag ${cls}">${label}</span>`;
 }
 function previewFor(p,m){
-  const stored=typeof window.grPreviewFromMission==='function'?window.grPreviewFromMission(m):null;
-  // Prefer stored brief when present; otherwise rebuild so copy stays witty.
-  if(stored&&(stored.brief||stored.narrative))return stored;
+  // Rebuild from current field and official history so the brief stays specific.
   if(typeof window.grBuildMissionPreview==='function')return window.grBuildMissionPreview(p,m);
+  const stored=typeof window.grPreviewFromMission==='function'?window.grPreviewFromMission(m):null;
+  if(stored&&(stored.brief||stored.narrative))return stored;
   const same=(p.missions||[]).filter(x=>x.id!==m.id&&x.type!=='war'&&courseLabel(x.locationName)===courseLabel(m.locationName)&&x.status==='completed');
   const names=peopleOf(p,m).map(x=>x.name);
   const guests=guestsOf(m);
@@ -769,8 +769,10 @@ function missionWinnerLine(m){
 }
 function missionCard(p,m,featured=false){
   const people=peopleOf(p,m),pre=previewFor(p,m),warId=warIdOf(m),phase=phaseOf(m);
-  const showPrev=phase==='ready'||phase==='in_progress';
-  return `<div class="gr-mission ${featured?'featured':''}" data-mission-id="${E(m.id)}" data-mission-phase="${E(phase)}"><div class="gr-mission-head">${dateTile(m.date)}<div><div class="gr-mission-title">${E(m.title||'Mission')}</div><div class="gr-mission-course">${E(courseLabel(m.locationName))}</div>${missionWinnerLine(m)}</div><div class="gr-status"><span class="gr-tag gr-time-tag">⏱ ${E(fmtTime(m.teeTime))}</span>${statusTag(m)}${leagueTag(m)}</div></div><div class="gr-meta"><div class="gr-meta-cell"><span>Format</span><strong>${E(m.format||'TBD')}</strong></div><div class="gr-meta-cell"><span>My Time Players</span><strong>${people.length}</strong></div></div><div class="gr-players">${people.map(x=>`<span class="gr-player ${x.guest?'guest':''}">${E(x.name)}${x.guest?' (Guest)':''}</span>`).join('')}</div>${showPrev?previewMarkup(pre):''}${phase==='completed'?`<div class="gr-summary gr-summary-compact">${missionSummaryMarkup(m)}</div>`:''}${missionActions(m,warId)}</div>`;
+  const showPrev=phase==='ready'||phase==='in_progress'||phase==='draft';
+  const war=warId?(p.missions||[]).find(x=>x&&x.type==='war'&&String(x.id)===String(warId)):null;
+  const warBit=war?`<div class="muted" style="font-size:var(--fs-data)">War · ${E(war.title||'War')}</div>`:'';
+  return `<div class="gr-mission ${featured?'featured':''}" data-mission-id="${E(m.id)}" data-mission-phase="${E(phase)}"><div class="gr-mission-head">${dateTile(m.date)}<div><div class="gr-mission-title">${E(m.title||'Mission')}</div><div class="gr-mission-course">${E(courseLabel(m.locationName))}</div>${warBit}${missionWinnerLine(m)}</div><div class="gr-status"><span class="gr-tag gr-time-tag">⏱ ${E(fmtTime(m.teeTime))}</span>${statusTag(m)}${leagueTag(m)}</div></div><div class="gr-meta"><div class="gr-meta-cell"><span>Format</span><strong>${E(m.format||'TBD')}</strong></div><div class="gr-meta-cell"><span>My Time Players</span><strong>${people.length}</strong></div></div><div class="gr-players">${people.map(x=>`<span class="gr-player ${x.guest?'guest':''}">${E(x.name)}${x.guest?' (Guest)':''}</span>`).join('')}</div>${showPrev?previewMarkup(pre):''}${phase==='completed'?`<div class="gr-summary gr-summary-compact">${missionSummaryMarkup(m)}</div>`:''}${missionActions(m,warId)}</div>`;
 }
 
 /** Remember which completed Mission accordions the user opened/closed across sync re-renders. */
@@ -795,7 +797,7 @@ function completedMissionAccordion(p,m,preferOpen=false){
 function leaderboard(p,war){
   if(typeof window.grWarStandings==='function'){
     const ws=window.grWarStandings(p,war);
-    return {mode:ws.mode,rows:ws.rows.map(r=>({name:r.name,guest:!!r.guest,played:r.played,points:r.points,avgNet:r.avgNet,avgGross:r.avgGross}))};
+    return {mode:ws.mode,schedule:ws.schedule||[],rows:ws.rows};
   }
   const kids=(p.missions||[]).filter(m=>m.type!=='war'&&warIdOf(m)===war.id&&m.status==='completed');
   const map=new Map();
@@ -820,12 +822,25 @@ function warCard(p,w){
     : (p.missions||[]).filter(m=>m.type!=='war'&&warIdOf(m)===w.id).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   const board=leaderboard(p,w);
   const done=kids.filter(m=>m.status==='completed').length;
+  const scheduled=kids.filter(m=>m.status!=='completed');
   const pct=kids.length?Math.round(done/kids.length*100):0;
   const mode=String(w.format||'Points');
-  const avgHead=mode.toLowerCase().includes('gross')?'Avg G':'Avg N';
+  const scoreMode=mode.toLowerCase();
   const rows=board.rows||[];
-  const table=rows.length?`<div class="gr-war-standings-label">War Standings</div><table class="gr-leaderboard"><thead><tr><th>Player</th><th>Played</th><th>Pts</th><th>${avgHead}</th></tr></thead><tbody>${rows.map((r,i)=>{const avg=mode.toLowerCase().includes('gross')?(r.avgGross!=null?Math.round(r.avgGross*10)/10:'—'):(r.avgNet!=null?Math.round(r.avgNet*10)/10:'—');const guestBit=r.guest?' (Guest)':'';return `<tr><td>${i+1}. ${E(r.name)}${guestBit}</td><td>${r.played||0}</td><td>${r.points||0}</td><td>${avg}</td></tr>`}).join('')}</tbody></table>`:'';
-  return `<div class="card gr-war-card"><div class="gr-war-head"><div><div class="eyebrow">WAR</div><h3>${E(w.title||'War')}</h3><div class="muted" style="font-size:var(--fs-data)">${done} of ${kids.length} Missions complete${warEndOf(w)?` · through ${E(fmtDate(warEndOf(w)))}`:''} · ${E(mode)}</div></div><span class="gr-tag gr-war">${done===kids.length&&kids.length?'COMPLETE':'ACTIVE'}</span></div><div class="gr-progress"><span style="width:${pct}%"></span></div>${table}<div class="gr-mini-actions"><button class="button primary" onclick="grOpenMissionEditor('','${E(w.id)}')">+ Mission</button><button class="button secondary" onclick="grOpenWarEditor('${E(w.id)}')">Edit War</button></div><div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Mission Results</div>${kids.map(m=>missionCard(p,m,false)).join('')||'<div class="muted" style="font-size:var(--fs-data)">No Missions yet.</div>'}</div></div>`;
+  const schedule=board.schedule||kids;
+  const field=(w.participants||[]).map(id=>memberLabel((p.members||[]).find(x=>String(x.id)===String(id)))).filter(Boolean);
+  const guests=guestsOf(w);
+  const cellScore=cell=>{
+    if(!cell||!cell.completed)return '—';
+    const value=scoreMode.includes('gross')?cell.gross:scoreMode.includes('net')?cell.net:cell.points;
+    return value==null?'—':value;
+  };
+  const table=rows.length?`<div class="gr-war-standings-label">Running tournament score</div><div class="gr-war-board-wrap"><table class="gr-leaderboard gr-war-board"><thead><tr><th>Player</th>${schedule.map((m,i)=>`<th>${E(m.title||('R'+(i+1)))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows.map((r,i)=>{const guestBit=r.guest?' (Guest)':'';const cells=(r.rounds||schedule.map(()=>null)).map(cell=>`<td>${E(String(cellScore(cell)))}</td>`).join('');const total=r.running==null?'—':r.running;return `<tr><td>${i+1}. ${E(r.name)}${guestBit}</td>${cells}<td><strong>${E(String(total))}</strong></td></tr>`}).join('')}</tbody></table></div>`:'';
+  const schedule=scheduled.length
+    ? `<div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Scheduled rounds</div>${scheduled.map(m=>missionCard(p,m,false)).join('')}</div>`
+    : `<div class="muted" style="font-size:var(--fs-data);margin-top:8px">No rounds scheduled yet. Edit the War to add dates and courses.</div>`;
+  const results=kids.filter(m=>m.status==='completed');
+  return `<div class="card gr-war-card"><div class="gr-war-head"><div><div class="eyebrow">WAR</div><h3>${E(w.title||'War')}</h3><div class="muted" style="font-size:var(--fs-data)">${done} of ${kids.length} Missions complete${warEndOf(w)?` · through ${E(fmtDate(warEndOf(w)))}`:''} · ${E(mode)}</div>${field.length||guests.length?`<div class="muted" style="font-size:var(--fs-data);margin-top:4px">${E([...field,...guests.map(g=>g+' (Guest)')].join(' · '))}</div>`:''}</div><span class="gr-tag gr-war">${done===kids.length&&kids.length?'COMPLETE':'ACTIVE'}</span></div><div class="gr-progress"><span style="width:${pct}%"></span></div>${table}${schedule}<div class="gr-mini-actions"><button class="button primary" onclick="grOpenMissionEditor('','${E(w.id)}')">+ Mission</button><button class="button secondary" onclick="grOpenWarEditor('${E(w.id)}')">Edit War</button></div><div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Mission Results</div>${results.map(m=>missionCard(p,m,false)).join('')||'<div class="muted" style="font-size:var(--fs-data)">No completed rounds yet.</div>'}</div></div>`;
 }
 
 /** Full cup rebuild from Mission uploads: dedupe rows, exclude twin Missions, recompute pts/rnd. */
@@ -904,7 +919,7 @@ function groupsV15(){
   runMyTimeCupRepair(p,{push:true});
   const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
   const missions=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
-  const upcoming=standalone.filter(m=>m.status!=='completed').sort((a,b)=>{
+  const upcoming=missions.filter(m=>m.status!=='completed').sort((a,b)=>{
     const ad=String(a.date||'9999'),bd=String(b.date||'9999');
     if(ad!==bd)return ad.localeCompare(bd);
     return String(a.teeTime||'').localeCompare(String(b.teeTime||''));
@@ -2012,6 +2027,10 @@ window.grOpenMissionEditor=(id='',warId='',opts={})=>{
 
 window.grOpenWarEditor=(id='')=>{
   const p=loadPlatoonLocal(),w=id?(p.missions||[]).find(x=>x.id===id&&x.type==='war'):null;
+  const kids=w?(typeof window.grWarChildMissions==='function'?window.grWarChildMissions(p,w):(p.missions||[]).filter(m=>m.type!=='war'&&warIdOf(m)===w.id)):[];
+  const memberIds=Array.isArray(w?.participants)?w.participants:[];
+  let guests=[...guestsOf(w||{})];
+  const roundRows=(kids.length?kids:[{}]).map((round,i)=>warRoundEditorHtml(round,i)).join('');
   const d=modal(`<div class="dialog-head"><div><div class="eyebrow">WAR</div><h2>${w?'Edit War':'New War'}</h2></div><button class="icon-button" onclick="grCloseModal()">✕</button></div>
     <label>War Name<input id="grWTitle" value="${E(w?.title||'')}"></label>
     <div class="grid two">
@@ -2019,16 +2038,97 @@ window.grOpenWarEditor=(id='')=>{
       <label>End<input id="grWEnd" class="gr-datetime gr-date-picker" type="date" value="${E(w?warEndOf(w):'')}" inputmode="none" autocomplete="off"><div class="gr-date-quick"><button type="button" class="gr-time-chip" data-war-date="grWEnd" data-date-preset="today">Today</button><button type="button" class="gr-time-chip" data-war-date="grWEnd" data-date-preset="sat">Next Sat</button><button type="button" class="gr-time-chip" data-war-date="grWEnd" data-date-preset="sun">Next Sun</button></div></label>
     </div>
     <label>Scoring<select id="grWScore" class="gr-mission-select"><option ${w?.format==='Points'?'selected':''}>Points</option><option ${w?.format==='Cumulative net'?'selected':''}>Cumulative net</option><option ${w?.format==='Cumulative gross'?'selected':''}>Cumulative gross</option><option ${w?.format==='Match-play points'?'selected':''}>Match-play points</option><option ${w?.format==='Team points'?'selected':''}>Team points</option></select></label>
+    <label>Players<div class="gr-check-grid">${membersOf(p).map(x=>`<label class="gr-check"><input type="checkbox" data-war-member="${E(x.id)}" ${memberIds.includes(x.id)?'checked':''}>${E(memberLabel(x))}</label>`).join('')}</div></label>
+    <div class="gr-guest-editor">
+      <div class="eyebrow">GUESTS</div>
+      <div id="grWGuests" class="gr-guest-rows"></div>
+      <div class="gr-guest-add"><input id="grWGuestName" placeholder="Guest name" autocomplete="off"><button class="button secondary" id="grWAddGuest" type="button">Add guest</button></div>
+    </div>
+    <div class="eyebrow" style="margin-top:12px">ROUNDS</div>
+    <p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Each round is a Mission. Leave course or date blank to fill it in later. Scheduled rounds also show under Upcoming Missions.</p>
+    <div id="grWRounds">${roundRows}</div>
+    <button class="button secondary" id="grWAddRound" type="button">Add round</button>
     <label>Notes<textarea id="grWNotes" rows="2">${E(w?cleanNotes(w.notes):'')}</textarea></label>
     <div class="dialog-actions sticky-actions"><button class="button secondary" onclick="grCloseModal()">Cancel</button><button class="button primary" id="grWSave">Save War</button></div>`);
+  const drawWarGuests=()=>{
+    const list=d.querySelector('#grWGuests');
+    if(!list)return;
+    list.innerHTML=guests.length?guests.map((g,i)=>`<div class="gr-guest-row"><span class="gr-guest-row-name">${E(g)}</span><button type="button" class="button secondary" data-rm-war-guest="${i}">Remove</button></div>`).join(''):`<div class="muted" style="font-size:var(--fs-data)">No guests on this War yet.</div>`;
+  };
+  drawWarGuests();
+  d.querySelector('#grWAddGuest')?.addEventListener('click',()=>{
+    const name=String(d.querySelector('#grWGuestName')?.value||'').trim();
+    if(!name||guests.some(g=>g.toLowerCase()===name.toLowerCase()))return;
+    guests.push(name);
+    if(typeof window.grUpsertGuestPool==='function')window.grUpsertGuestPool(p,name);
+    d.querySelector('#grWGuestName').value='';
+    drawWarGuests();
+  });
+  d.querySelector('#grWGuests')?.addEventListener('click',e=>{
+    const btn=e.target.closest('[data-rm-war-guest]');
+    if(!btn)return;
+    guests.splice(Number(btn.getAttribute('data-rm-war-guest')),1);
+    drawWarGuests();
+  });
+  d.querySelector('#grWAddRound')?.addEventListener('click',()=>{
+    const box=d.querySelector('#grWRounds');
+    const i=box.querySelectorAll('[data-war-round]').length;
+    box.insertAdjacentHTML('beforeend',warRoundEditorHtml({},i));
+  });
+  d.querySelector('#grWRounds')?.addEventListener('click',e=>{
+    const btn=e.target.closest('[data-rm-war-round]');
+    if(!btn)return;
+    btn.closest('[data-war-round]')?.remove();
+  });
   d.querySelectorAll('[data-war-date]').forEach(b=>b.addEventListener('click',()=>{
     const now=new Date();let target=new Date(now.getFullYear(),now.getMonth(),now.getDate());
     if(b.dataset.datePreset==='sat'){const day=target.getDay();const add=((6-day)+7)%7||7;target.setDate(target.getDate()+add)}
     if(b.dataset.datePreset==='sun'){const day=target.getDay();const add=((0-day)+7)%7||7;target.setDate(target.getDate()+add)}
     d.querySelector('#'+b.dataset.warDate).value=isoDate(target.getFullYear(),target.getMonth(),target.getDate());
   }));
-  d.querySelector('#grWSave').onclick=()=>{const obj=w||{id:uid('war'),type:'war',status:'planned',participants:[],results:[]};obj.title=d.querySelector('#grWTitle').value.trim()||'War';obj.date=d.querySelector('#grWStart').value;obj.teeTime='';obj.locationName='Multi-course';obj.format=d.querySelector('#grWScore').value;obj.notes=composeNotes(d.querySelector('#grWNotes').value,[],'',d.querySelector('#grWEnd').value);if(!w)p.missions.push(obj);savePlatoonLocal(p);closeModal()};
+  d.querySelector('#grWSave').onclick=()=>{
+    const rounds=[...d.querySelectorAll('[data-war-round]')].map(row=>{
+      const course=resolveCourseSelection(row.querySelector('[data-war-course]')?.value);
+      return {
+        id:row.getAttribute('data-war-round')||'',
+        title:row.querySelector('[data-war-round-title]')?.value||'',
+        date:row.querySelector('[data-war-round-date]')?.value||'',
+        teeTime:row.querySelector('[data-war-round-time]')?.value||'',
+        locationName:course.locationName||'Course TBD',
+        courseId:course.courseId||'',
+        format:d.querySelector('#grWScore').value
+      };
+    });
+    const payload={
+      id:w?.id,
+      title:d.querySelector('#grWTitle').value.trim()||'War',
+      date:d.querySelector('#grWStart').value,
+      endDate:d.querySelector('#grWEnd').value,
+      format:d.querySelector('#grWScore').value,
+      notes:d.querySelector('#grWNotes').value,
+      participants:[...d.querySelectorAll('[data-war-member]:checked')].map(x=>x.dataset.warMember),
+      guests
+    };
+    const saved=typeof window.grSyncWarSchedule==='function'
+      ? window.grSyncWarSchedule(p,payload,rounds)
+      : {ok:false,error:'War schedule is unavailable.'};
+    if(!saved.ok){alert(saved.error||'Could not save War.');return}
+    savePlatoonLocal(p);closeModal();
+  };
 };
+function warRoundEditorHtml(round,i){
+  const locked=round?.status==='completed';
+  const id=round?.id||'';
+  return `<div class="card" data-war-round="${E(id)}" style="margin-top:8px;padding:10px">
+    <label>Round name<input data-war-round-title value="${E(round?.title||'')}" placeholder="Round ${i+1}" ${locked?'disabled':''}></label>
+    <div class="grid two">
+      <label>Date<input data-war-round-date class="gr-datetime gr-date-picker" type="date" value="${E(round?.date||'')}" ${locked?'disabled':''}></label>
+      <label>Tee time<input data-war-round-time type="time" value="${E(String(round?.teeTime||'').slice(0,5))}" ${locked?'disabled':''}></label>
+    </div>
+    <label>Course${courseSelectMarkup(round?.locationName,round?.courseId,'grWCourse'+i).replace('<select ','<select data-war-course ').replace('<option value="__gr_add_course__">＋ Add new course…</option>','')}${locked?'':''}</label>
+    ${locked?'<div class="muted" style="font-size:var(--fs-data)">Completed rounds stay locked.</div>':`<button type="button" class="button secondary" data-rm-war-round>Remove round</button>`}
+  </div>`;
+}
 
 window.grLockMission=id=>{
   const p=loadPlatoonLocal();
