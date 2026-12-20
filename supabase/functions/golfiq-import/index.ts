@@ -991,9 +991,8 @@ async function bootstrapCore(supabase, user) {
       let fairways = r.fairways || [];
       let gir = r.gir || [];
       let putts = r.putts || [];
-      // Mission imports that only captured the front nine were saved as 9-hole rounds
-      // and then hidden by the default 18-hole Rounds filter.
-      if (Number(holes) === 9 && Number(r.gross) >= 60 && (missionFingerprint || /mission/i.test(String(r.source || "")))) {
+      // Mission rounds are 18-hole rounds. A front-nine card is incomplete detail, not a 9-hole round.
+      if (Number(holes) !== 18 && (missionFingerprint || /mission/i.test(String(r.source || "")))) {
         holes = 18;
         const pad = (arr)=>Array.from({length: 18}, (_, i)=>(Array.isArray(arr) ? arr[i] : null) ?? null);
         roundScores = pad(scores);
@@ -1034,6 +1033,33 @@ async function bootstrapCore(supabase, user) {
         limitedFromMission
       });
   }
+  const kept = [];
+  const seen = new Map();
+  for (const round of rounds){
+    const missionish = !!(round.missionFingerprint || /mission/i.test(String(round.source || "")));
+    const key = round.missionFingerprint
+      ? `fp:${round.missionFingerprint}`
+      : (missionish ? `${round.date}|${round.courseId}|${round.gross ?? ""}|${round.net ?? ""}` : "");
+    if (!key) { kept.push(round); continue; }
+    const prev = seen.get(key);
+    if (!prev) { seen.set(key, round); kept.push(round); continue; }
+    const prevCount = (prev.scores || []).filter((s)=>s != null && s !== "").length;
+    const nextCount = (round.scores || []).filter((s)=>s != null && s !== "").length;
+    const drop = nextCount > prevCount ? prev : round;
+    const keep = drop === round ? prev : round;
+    try {
+      await supabase.from("golfiq_rounds").delete().eq("id", drop.id).eq("user_id", user.id);
+      if (drop.supabaseImportId) {
+        await supabase.from("golfiq_round_imports").delete().eq("id", drop.supabaseImportId).eq("user_id", user.id);
+      }
+    } catch {}
+    seen.set(key, keep);
+    const idx = kept.findIndex((x)=>x.id === drop.id);
+    if (idx >= 0) kept[idx] = keep;
+    else if (!kept.some((x)=>x.id === keep.id)) kept.push(keep);
+  }
+  rounds.length = 0;
+  rounds.push(...kept);
   const puttingDetails = (putRes.data || []).map((p)=>({
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,
