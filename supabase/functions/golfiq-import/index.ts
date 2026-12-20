@@ -1034,6 +1034,36 @@ async function bootstrapCore(supabase, user) {
         limitedFromMission
       });
   }
+  // Same day + same gross + same cleaned course = the Mission round saved twice.
+  const keptRounds = [];
+  const seenRound = new Map();
+  for (const round of rounds){
+    const courseName = cleanImportedCourseName(cmap.get(round.courseId)?.baseName || cmap.get(round.courseId)?.name || "");
+    const key = `${round.date}|${courseName.toLowerCase()}|${round.gross ?? ""}|${round.net ?? ""}`;
+    const missionish = !!(round.missionFingerprint || /mission/i.test(String(round.source || "")));
+    const prev = seenRound.get(key);
+    if (prev && (missionish || prev.missionish) && key !== "|||") {
+      const prevHoles = (prev.round.scores || []).filter((s)=>s != null && s !== "").length;
+      const nextHoles = (round.scores || []).filter((s)=>s != null && s !== "").length;
+      const drop = nextHoles > prevHoles ? prev.round : round;
+      const keep = drop === round ? prev.round : round;
+      try {
+        await supabase.from("golfiq_rounds").delete().eq("id", drop.id).eq("user_id", user.id);
+        if (drop.supabaseImportId) {
+          await supabase.from("golfiq_round_imports").delete().eq("id", drop.supabaseImportId).eq("user_id", user.id);
+        }
+      } catch {}
+      seenRound.set(key, { round: keep, missionish: true });
+      const idx = keptRounds.findIndex((x)=>x.id === drop.id);
+      if (idx >= 0) keptRounds[idx] = keep;
+      else if (!keptRounds.some((x)=>x.id === keep.id)) keptRounds.push(keep);
+      continue;
+    }
+    seenRound.set(key, { round, missionish });
+    keptRounds.push(round);
+  }
+  rounds.length = 0;
+  rounds.push(...keptRounds);
   const puttingDetails = (putRes.data || []).map((p)=>({
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,
@@ -1496,17 +1526,23 @@ ${transcript}`;
       const supabase = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
       const saveGross = intOrNull(r.gross_score);
       const saveHoles = intOrNull(r.holes) || 18;
-      let q = supabase.from("golfiq_round_imports").select("id").eq("played_on", r.date).eq("holes", saveHoles).eq("user_id", user.id);
+      let q = supabase.from("golfiq_round_imports").select("id,course_name,holes").eq("played_on", r.date).eq("user_id", user.id);
       q = saveGross == null ? q.is("gross_score", null) : q.eq("gross_score", saveGross);
-      if ((r.tees || "").trim()) q = q.ilike("tees", (r.tees || "").trim());
-      if ((r.course_name || "").trim()) q = q.ilike("course_name", (r.course_name || "").trim());
-      const { data: dupes, error: dupErr } = await q.limit(1);
+      const { data: dupes, error: dupErr } = await q.limit(12);
       if (dupErr) throw dupErr;
-      if (dupes && dupes.length) {
+      const wantCourse = cleanImportedCourseName(r.course_name).toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const dupe = (dupes || []).find((row: any)=>{
+        const got = cleanImportedCourseName(row.course_name).toLowerCase().replace(/[^a-z0-9]+/g, "");
+        if (wantCourse && got && wantCourse !== got && !wantCourse.includes(got) && !got.includes(wantCourse)) return false;
+        const holesA = Number(row.holes) || 0;
+        const holesB = Number(saveHoles) || 0;
+        return !holesA || !holesB || holesA === holesB || (Math.min(holesA, holesB) === 9 && Math.max(holesA, holesB) === 18);
+      });
+      if (dupe) {
         return new Response(JSON.stringify({
           ok: true,
           duplicate: true,
-          id: dupes[0].id
+          id: dupe.id
         }), {
           headers: {
             ...corsHeaders,
