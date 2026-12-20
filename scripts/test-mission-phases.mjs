@@ -139,6 +139,24 @@ const merged = w.grMergeHoleDetailsOntoOfficial(locked,[{
 const ryanAfter = merged.results.find(r=>w.grCanonicalMember(p,r.player_name)?.id==='sully');
 assert(merged.ok&&ryanAfter.gross===beforeGross&&ryanAfter.net===70&&Array.isArray(ryanAfter.holes)&&ryanAfter.holes.length===2, 'hole merge keeps official scores');
 
+/* Guest scorecards attach to the guest official row, not a roster seat */
+const guestLocked = w.grLockOfficialResults({
+  results:[
+    {player_name:'Mike Sweeney',net:71,gross:84,raw_points:2,finish_position:2},
+    {player_name:'Chuck Guest',net:78,gross:90,raw_points:0,finish_position:3}
+  ]
+});
+const guestMerged = w.grMergeHoleDetailsOntoOfficial(guestLocked,[{
+  guestName:'Chuck Guest',
+  raw:['Chuck'],
+  holes:[{hole:1,par:4,score:5},{hole:10,par:4,score:4}]
+}],p);
+const guestAfter = guestMerged.results.find(r=>r.player_name==='Chuck Guest');
+const mikeAfterGuest = guestMerged.results.find(r=>r.player_name==='Mike Sweeney');
+assert(guestMerged.ok&&guestAfter?.holes?.length===2&&guestAfter.gross===90&&!guestAfter.hole_detail_canonical_id, 'guest hole detail saves on the guest official row');
+assert(!mikeAfterGuest?.holes, 'guest hole detail does not land on a roster player');
+assert(!!w.grFindOfficialGuestRow(guestLocked,'Chuck Guest',p), 'official guest row is findable by guest name');
+
 /* Past mission builder */
 const past = w.grBuildCompletedMissionFromImport({
   date:'2025-12-01',locationName:'Four Oaks',title:'Past Import',

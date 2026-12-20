@@ -25,6 +25,56 @@ function rosterForMission(p,m){
   const ids=new Set(Array.isArray(m?.participants)?m.participants:[]);
   return (p?.members||[]).filter(x=>!ids.size||ids.has(x.id)).map(x=>({id:x.id,name:x.name,aliases:aliasesOf(x)}));
 }
+function guestPoolOf(p){return typeof window.grGuestPoolOf==='function'?window.grGuestPoolOf(p):[]}
+function officialGuestChoices(p,m){
+  const choices=[];
+  const seen=new Set();
+  const add=(name,aliases=[])=>{
+    const clean=String(name||'').trim();
+    const key=norm(clean);
+    if(!clean||!key||seen.has(key)||canonicalMember(p,clean))return;
+    seen.add(key);
+    choices.push({name:clean,aliases:(aliases||[]).map(a=>String(a||'').trim()).filter(Boolean)});
+  };
+  for(const r of (m?.results||[]))add(r?.player_name);
+  const missionGuests=typeof window.grGuestsOf==='function'?window.grGuestsOf(m):(Array.isArray(m?.guests)?m.guests:[]);
+  for(const name of missionGuests)add(name);
+  for(const g of guestPoolOf(p)){
+    const official=typeof window.grFindOfficialGuestRow==='function'
+      ? window.grFindOfficialGuestRow(m?.results||[],g.name,p,g.aliases)
+      : null;
+    if(official)add(official.player_name,g.aliases);
+  }
+  return choices;
+}
+function guestChoiceForName(p,m,raw){
+  const key=norm(raw);if(!key||canonicalMember(p,raw))return null;
+  return officialGuestChoices(p,m).find(g=>norm(g.name)===key||(g.aliases||[]).some(a=>norm(a)===key))||null;
+}
+/** Flat option list — iOS hides grouped select options. */
+function holeMatchSelectHtml(p,m,detail){
+  const roster=rosterForMission(p,m);
+  const member=detail?.member||canonicalMember(p,detail?.raw);
+  const guest=!member?guestChoiceForName(p,m,detail?.raw):null;
+  const memberOpts=roster.map(r=>`<option value="member:${esc(r.id)}" ${member?.id===r.id?'selected':''}>${esc(r.name)}</option>`).join('');
+  const guestOpts=officialGuestChoices(p,m).map(g=>`<option value="guest:${esc(g.name)}" ${guest&&norm(guest.name)===norm(g.name)?'selected':''}>Guest · ${esc(g.name)}</option>`).join('');
+  return `<select data-gr155-match><option value="">Choose player…</option>${memberOpts}${guestOpts}<option value="__add_guest__">Add as guest…</option></select>`;
+}
+function refreshHoleGuestOptions(root,p,m){
+  const guests=officialGuestChoices(p,m);
+  root.querySelectorAll('[data-gr155-match]').forEach(sel=>{
+    const prev=sel.value;
+    [...sel.options].forEach(o=>{if(String(o.value||'').startsWith('guest:'))o.remove()});
+    const addOpt=[...sel.options].find(o=>o.value==='__add_guest__');
+    for(const g of guests){
+      const o=document.createElement('option');
+      o.value=`guest:${g.name}`;
+      o.textContent=`Guest · ${g.name}`;
+      sel.insertBefore(o,addOpt||null);
+    }
+    if(prev&&[...sel.options].some(o=>o.value===prev))sel.value=prev;
+  });
+}
 
 function cleanHoles(holes){return typeof window.grCleanHoles==='function'?window.grCleanHoles(holes):(function(){const map=new Map();for(const h of (Array.isArray(holes)?holes:[])){const hole=Number(h?.hole);if(!Number.isInteger(hole)||hole<1||hole>18)continue;map.set(hole,{hole,par:finite(h?.par)?Number(h.par):null,score:finite(h?.score)?Number(h.score):null})}return [...map.values()].sort((a,b)=>a.hole-b.hole)}())}
 function holeSig(holes){return cleanHoles(holes).map(h=>`${h.hole}:${h.par??''}:${h.score??''}`).join('|')}
@@ -126,29 +176,66 @@ function openHoleImport(id){
       const images=[];for(const f of files)images.push(await platoonFilePayload(f));
       const parsed=await callPlatoonFunction({action:'parse_hole_details',mission:{date:m.date,locationName:m.locationName,title:m.title,roster:rosterForMission(p,m)},images});
       const details=(parsed?.players||[]).map(x=>({raw:x.player_name,member:canonicalMember(p,x.player_name),holes:cleanHoles(x.holes)}));
-      const roster=rosterForMission(p,m);
-      out.innerHTML=details.map((x,i)=>`<div class="gr155-hole-player ${x.member?'':'warn'}"><div><strong>${esc(x.raw||'Unknown')}</strong><span>${x.holes.length} holes</span></div><label style="margin-top:7px">Confirm player<select data-gr155-match="${i}"><option value="">Choose player…</option>${roster.map(r=>`<option value="${esc(r.id)}" ${x.member?.id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label></div>`).join('')+`<div class="dialog-actions"><button class="button primary" id="gr155HoleSave" type="button">Save Hole-by-Hole</button></div>`;
+      out.innerHTML=details.map((x,i)=>`<div class="gr155-hole-player ${x.member||guestChoiceForName(p,m,x.raw)?'':'warn'}"><div><strong>${esc(x.raw||'Unknown')}</strong><span>${x.holes.length} holes</span></div><label style="margin-top:7px">Confirm player${holeMatchSelectHtml(p,m,x).replace('<select data-gr155-match>','<select data-gr155-match="'+i+'">')}</label></div>`).join('')+`<div class="dialog-actions"><button class="button primary" id="gr155HoleSave" type="button">Save Hole-by-Hole</button></div>`;
+      out.querySelectorAll('[data-gr155-match]').forEach(sel=>{
+        sel.addEventListener('change',()=>{
+          if(sel.value!=='__add_guest__')return;
+          const i=Number(sel.getAttribute('data-gr155-match'));
+          const suggested=String(details[i]?.raw||'').trim();
+          const name=prompt('Add guest name',suggested||'');
+          if(!name||!String(name).trim()){sel.value='';return}
+          const clean=String(name).trim();
+          const aliases=suggested&&norm(suggested)!==norm(clean)?[suggested]:[];
+          if(typeof window.grUpsertGuestPool==='function')window.grUpsertGuestPool(p,clean,{aliases});
+          const official=typeof window.grFindOfficialGuestRow==='function'
+            ? window.grFindOfficialGuestRow(locked,clean,p,aliases)
+            : (locked||[]).find(r=>!canonicalMember(p,r.player_name)&&norm(r.player_name)===norm(clean));
+          if(!official){
+            alert(`${clean} is not on this Mission’s official results. Add the guest on Official Results first, then attach the scorecard.`);
+            sel.value='';
+            return;
+          }
+          refreshHoleGuestOptions(out,p,m);
+          sel.value=`guest:${official.player_name}`;
+        });
+      });
       const save=out.querySelector('#gr155HoleSave');
       if(save)save.onclick=async()=>{
         const grouped=new Map();
+        const missingGuest=[];
         for(let i=0;i<details.length;i++){
           const d0=details[i];if(!d0.holes.length)continue;
-          const memberId=out.querySelector(`[data-gr155-match="${i}"]`)?.value;
-          const member=memberById(p,memberId);if(!member)continue;
-          const g=grouped.get(member.id)||{member,raw:[],holes:[]};
-          g.raw.push(d0.raw);
-          g.holes=cleanHoles([...(g.holes||[]),...d0.holes]);
-          grouped.set(member.id,g);
+          const choice=String(out.querySelector(`[data-gr155-match="${i}"]`)?.value||'');
+          if(choice.startsWith('member:')){
+            const member=memberById(p,choice.slice(7));if(!member)continue;
+            const g=grouped.get(`member:${member.id}`)||{member,raw:[],holes:[]};
+            g.raw.push(d0.raw);
+            g.holes=cleanHoles([...(g.holes||[]),...d0.holes]);
+            grouped.set(`member:${member.id}`,g);
+          }else if(choice.startsWith('guest:')){
+            const guestName=choice.slice(6);
+            const official=typeof window.grFindOfficialGuestRow==='function'
+              ? window.grFindOfficialGuestRow(locked,guestName,p)
+              : (locked||[]).find(r=>!canonicalMember(p,r.player_name)&&norm(r.player_name)===norm(guestName));
+            if(!official){missingGuest.push(guestName||d0.raw);continue}
+            const key=`guest:${norm(official.player_name)}`;
+            const g=grouped.get(key)||{guestName:official.player_name,raw:[],holes:[]};
+            g.raw.push(d0.raw);
+            g.holes=cleanHoles([...(g.holes||[]),...d0.holes]);
+            grouped.set(key,g);
+          }
         }
+        const unresolved=[...out.querySelectorAll('[data-gr155-match]')].filter(sel=>{
+          const i=Number(sel.getAttribute('data-gr155-match'));
+          const v=sel.value||'';
+          return details[i]?.holes?.length&&(!v||v==='__add_guest__');
+        });
+        if(unresolved.length){alert(`Link every scorecard to a player or guest (${unresolved.length} still unmatched).`);return}
+        if(missingGuest.length){alert(`These guests are not on the official results: ${missingGuest.join(', ')}.`);return}
         const merged=typeof window.grMergeHoleDetailsOntoOfficial==='function'
           ? window.grMergeHoleDetailsOntoOfficial(locked,[...grouped.values()],p)
           : {ok:false,saved:0,results:locked};
         if(!merged.ok){alert('Choose the correct player before saving.');return}
-        const unresolved=[...out.querySelectorAll('[data-gr155-match]')].filter(sel=>{
-          const i=Number(sel.getAttribute('data-gr155-match'));
-          return details[i]?.holes?.length&&!sel.value;
-        });
-        if(unresolved.length){alert(`Link every scorecard to a roster player (${unresolved.length} still unmatched).`);return}
         // Official gross/net/finish/points remain from locked snapshot; only hole detail attaches.
         m.results=merged.results;m.recap_note=String(d.querySelector('#gr155RecapNote')?.value||'').trim();
         if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(m,p);
@@ -185,5 +272,7 @@ function recapStyles(){if(document.getElementById('gr155RecapStyles'))return;con
 styles();recapStyles();
 window.grOpenResultsChooser=openChooser;
 window.grOpenHoleImport=openHoleImport;
+window.grHoleMatchSelectHtml=holeMatchSelectHtml;
+window.grOfficialGuestChoices=officialGuestChoices;
 // No MutationObserver — HQ / Add Results / standings owned by real.js + grMissionRecapMarkup.
 })();

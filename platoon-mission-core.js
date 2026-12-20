@@ -480,20 +480,37 @@ function lockOfficialResults(mission){
  * Attach hole-by-hole detail onto locked official rows.
  * Never changes gross, net, finish_position, or raw_points.
  */
+function guestNameKey(name){
+  return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
+/** Official row for a guest already on this Mission. Members are never treated as guests. */
+function findOfficialGuestRow(locked,guestName,p,aliases=[]){
+  const keys=new Set([guestName,...(Array.isArray(aliases)?aliases:[])].map(guestNameKey).filter(Boolean));
+  if(!keys.size)return null;
+  return (locked||[]).find(r=>{
+    if(canon(p,r?.player_name)?.id)return false;
+    return keys.has(guestNameKey(r?.player_name));
+  })||null;
+}
 function mergeHoleDetailsOntoOfficial(lockedResults,groups,p){
   const locked=Array.isArray(lockedResults)?lockedResults:[];
   let saved=0;
   for(const g of (groups||[])){
-    const member=g?.member;if(!member?.id)continue;
-    const holes=cleanHoles(g.holes);if(!holes.length)continue;
-    const target=locked.find(r=>canon(p,r.player_name)?.id===member.id);
+    const holes=cleanHoles(g?.holes);if(!holes.length)continue;
+    const member=g?.member;
+    const guestName=String(g?.guestName||'').trim();
+    const target=member?.id
+      ? locked.find(r=>canon(p,r.player_name)?.id===member.id)
+      : findOfficialGuestRow(locked,guestName,p,g?.aliases);
     if(!target)continue;
-    for(const other of locked){
-      if(other!==target&&other.hole_detail_canonical_id===member.id){
-        delete other.holes;
-        delete other.hole_detail_saved_at;
-        delete other.hole_detail_source_name;
-        delete other.hole_detail_canonical_id;
+    if(member?.id){
+      for(const other of locked){
+        if(other!==target&&other.hole_detail_canonical_id===member.id){
+          delete other.holes;
+          delete other.hole_detail_saved_at;
+          delete other.hole_detail_source_name;
+          delete other.hole_detail_canonical_id;
+        }
       }
     }
     // Official scoring fields stay as they were on the locked snapshot.
@@ -501,7 +518,8 @@ function mergeHoleDetailsOntoOfficial(lockedResults,groups,p){
     target.holes=mergeHolesRich(target.holes||[],holes);
     target.hole_detail_saved_at=new Date().toISOString();
     target.hole_detail_source_name=[...new Set((g.raw||[]).filter(Boolean))].join(' + ');
-    target.hole_detail_canonical_id=member.id;
+    if(member?.id)target.hole_detail_canonical_id=member.id;
+    else delete target.hole_detail_canonical_id;
     target.player_name=name;
     target.gross=gross;
     target.net=net;
@@ -1107,6 +1125,7 @@ window.grUpsertMission=upsertMission;
 window.grSetOfficialResults=setOfficialResults;
 window.grLockOfficialResults=lockOfficialResults;
 window.grMergeHoleDetailsOntoOfficial=mergeHoleDetailsOntoOfficial;
+window.grFindOfficialGuestRow=findOfficialGuestRow;
 window.grAttachScorecardSeeds=attachScorecardSeeds;
 window.grEnsurePlatoonScorecardSeeds=ensurePlatoonScorecardSeeds;
 window.grHydrateAllScorecardSeeds=hydrateAllScorecardSeeds;
