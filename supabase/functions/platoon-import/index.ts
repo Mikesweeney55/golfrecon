@@ -837,34 +837,43 @@ async function ensureMissionCourse(supabase:any,seed:any,mission:any){
   const courseId=text(seed?.course_id)||text(mission?.courseId);
   if(courseId){
     const {data}=await supabase.from("golfiq_courses").select("*").eq("id",courseId).maybeSingle();
-    if(data)return data;
+    const dataHoles=Array.isArray(data?.hole_numbers)?data.hole_numbers.length:0;
+    if(data&&dataHoles>=18)return data;
   }
   const name=cleanParsedCourseName(seed?.course_name)||cleanParsedCourseName(mission?.locationName)||"Mission Course";
   const {data:courses,error}=await supabase.from("golfiq_courses").select("id,name,base_name,par,hole_numbers,tees");
   if(error)throw error;
   const norm=name.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  const hit=(courses||[]).find((c:any)=>{
+  const named=(courses||[]).filter((c:any)=>{
     const n=String(cleanParsedCourseName(c.name)||c.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
     const b=String(cleanParsedCourseName(c.base_name)||c.base_name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
     return n===norm||b===norm||(norm.length>=6&&(n.includes(norm)||norm.includes(n)));
   });
+  const hit=named.find((c:any)=>Array.isArray(c.hole_numbers)&&c.hole_numbers.length>=18)||null;
   if(hit){
+    const hitHoles=Array.isArray(hit.hole_numbers)?hit.hole_numbers.length:0;
     const cleanHit=cleanParsedCourseName(hit.name)||cleanParsedCourseName(hit.base_name);
     if(cleanHit&&(hit.name!==cleanHit||hit.base_name!==cleanHit)){
       await supabase.from("golfiq_courses").update({name:cleanHit,base_name:cleanHit,updated_at:new Date().toISOString()}).eq("id",hit.id);
       hit.name=cleanHit;hit.base_name=cleanHit;
     }
-    return hit;
+    // A front-nine shell from the first Mission screenshot is not the 18-hole course.
+    if(hitHoles>=18)return hit;
   }
   const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
   const holes=18;
   const id=courseSlug(`${name}-mission-${holes}`);
+  const pars=Array.from({length:holes},(_,i)=>{
+    const h=holeRows.find((x:any)=>Number(x.hole)===i+1);
+    return h?.par!=null&&Number.isFinite(Number(h.par))?Math.trunc(Number(h.par)):null;
+  });
   const row={
-    id,name,base_name:name,tees:"Unknown",yardage:0,slope:null,rating:null,par:null,
-    pars:Array(holes).fill(null),
+    id,name,base_name:name,tees:"Unknown",yardage:0,slope:null,rating:null,
+    par:pars.every((p)=>p!=null)?pars.reduce((s,p)=>s+Number(p),0):null,
+    pars,
     hole_numbers:Array.from({length:holes},(_,i)=>i+1),
     handicaps:Array(holes).fill(null),
-    segment:holes===18?"18 holes":`${holes} holes`,
+    segment:"18 holes",
     imported:true,updated_at:new Date().toISOString()
   };
   const {error:upErr}=await supabase.from("golfiq_courses").upsert(row,{onConflict:"id"});
@@ -915,19 +924,19 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         const {data:existing,error:exErr}=await supabase.from("golfiq_rounds")
           .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
         if(exErr)throw exErr;
+        const course=await ensureMissionCourse(supabase,seed,mission);
         if(existing){
-          const {data:row}=await supabase.from("golfiq_rounds").select("id,scores,holes").eq("id",existing.id).maybeSingle();
+          const {data:row}=await supabase.from("golfiq_rounds").select("id,scores,holes,course_id").eq("id",existing.id).maybeSingle();
           const priorScores=Array.isArray(row?.scores)?row.scores:[];
           const nextScores=Array.from({length:18},(_,i)=>{
             const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
             const incoming=h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
             return priorScores[i]!=null&&priorScores[i]!==""?priorScores[i]:incoming;
           });
-          await supabase.from("golfiq_rounds").update({holes:18,scores:nextScores,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
+          await supabase.from("golfiq_rounds").update({holes:18,scores:nextScores,course_id:course.id,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
           saved++;
           continue;
         }
-        const course=await ensureMissionCourse(supabase,seed,mission);
         // Hole scores are optional detail. The personal round length is the course length.
         const holes=18;
         const seedScores=Array.from({length:holes},(_,i)=>{
@@ -952,15 +961,19 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
           || (priorList.length===1?priorList[0]:null);
 
         if(prior?.id){
-          const priorHoles=Number(prior.holes)||holes||18;
           const patch:any={
             source_key:sourceKey,
+            holes:18,
+            course_id:course.id,
             updated_at:new Date().toISOString()
           };
           if(prior.net==null&&net!=null)patch.net=net;
           if(prior.gross==null&&gross!=null)patch.gross=gross;
           if(hasHoleScores){
-            patch.scores=mergeMissingRoundArray(prior.scores,seedScores.length===priorHoles?seedScores:Array.from({length:priorHoles},(_,i)=>seedScores[i]??null));
+            patch.scores=mergeMissingRoundArray(
+              Array.from({length:18},(_,i)=>Array.isArray(prior.scores)?(prior.scores[i]??null):null),
+              seedScores
+            );
           }
           // Keep a richer source label if the golfer already imported a full scorecard.
           if(!roundHasAnyHoleScores(prior.scores)&&!String(prior.source||"").trim()){
