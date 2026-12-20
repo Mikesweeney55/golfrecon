@@ -5935,7 +5935,8 @@ function findCourseForImport(r){
   const clubKey=clubIdentityKey(expanded.baseName||expanded.course_name||r.course_name||'');
   if(!clubKey)return null;
   const tee=teeIdentityKey(expanded.tees||r.tees);
-  const wantHoles=Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null;
+  const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
+  const wantHoles=missionImport?18:(Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null);
   const sameClub=(db.courses||[]).filter(c=>{
     if(!c)return false;
     if(clubIdentityKey(c.baseName||c.name)!==clubKey)return false;
@@ -6198,8 +6199,6 @@ function collapseDuplicateMissionPersonalRounds(){
     ||/mission/i.test(String(r?.source||''))||r?.sourceKey&&String(r.sourceKey).startsWith('mission:')
   );
   const keyOf=r=>{
-    if(r?.missionFingerprint)return `fp:${r.missionFingerprint}`;
-    if(r?.missionId)return `mission:${r.missionId}|${r.date||''}|${r.gross??''}`;
     const date=String(r?.date||'');
     if(!date)return '';
     const cc=db.courses.find(c=>String(c.id)===String(r.courseId));
@@ -6207,8 +6206,9 @@ function collapseDuplicateMissionPersonalRounds(){
     const course=(typeof window.grCleanCourseName==='function'?window.grCleanCourseName(raw):raw)
       .trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
     const gross=Number.isFinite(Number(r?.gross))?Number(r.gross):'';
-    const net=Number.isFinite(Number(r?.net))?Number(r.net):'';
-    return `${date}|${course}|${gross}|${net}`;
+    // Same player, same day, same course, same score = one Mission round, even if hole counts differ.
+    if(missionish(r)||r?.missionFingerprint||r?.missionId)return `${date}|${course}|${gross}`;
+    return '';
   };
   const groups=new Map();
   for(const r of db.rounds){

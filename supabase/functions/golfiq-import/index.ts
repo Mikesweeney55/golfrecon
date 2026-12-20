@@ -1037,9 +1037,7 @@ async function bootstrapCore(supabase, user) {
   const seen = new Map();
   for (const round of rounds){
     const missionish = !!(round.missionFingerprint || /mission/i.test(String(round.source || "")));
-    const key = round.missionFingerprint
-      ? `fp:${round.missionFingerprint}`
-      : (missionish ? `${round.date}|${round.courseId}|${round.gross ?? ""}|${round.net ?? ""}` : "");
+    const key = missionish ? `${round.date}|${round.courseId}|${round.gross ?? ""}` : "";
     if (!key) { kept.push(round); continue; }
     const prev = seen.get(key);
     if (!prev) { seen.set(key, round); kept.push(round); continue; }

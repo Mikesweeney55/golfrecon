@@ -916,7 +916,14 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
           .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
         if(exErr)throw exErr;
         if(existing){
-          await supabase.from("golfiq_rounds").update({holes:18,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
+          const {data:row}=await supabase.from("golfiq_rounds").select("id,scores,holes").eq("id",existing.id).maybeSingle();
+          const priorScores=Array.isArray(row?.scores)?row.scores:[];
+          const nextScores=Array.from({length:18},(_,i)=>{
+            const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
+            const incoming=h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
+            return priorScores[i]!=null&&priorScores[i]!==""?priorScores[i]:incoming;
+          });
+          await supabase.from("golfiq_rounds").update({holes:18,scores:nextScores,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
           saved++;
           continue;
         }
