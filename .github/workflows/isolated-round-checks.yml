@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   offline:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -20,10 +20,10 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Test migrations on synthetic data
@@ -58,17 +58,17 @@ jobs:
           python -m venv "$RUNNER_TEMP/browser"
           source "$RUNNER_TEMP/browser/bin/activate"
           pip install playwright==1.55.0
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium
           python scripts/test-browser-offline.py
       - name: Check 12 and 18 hole import contracts
         if: always()
         run: node --test scripts/phase4.mjs
 
   signed-in:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: supabase/setup-cli@v1
@@ -79,7 +79,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/browser"
           source "$RUNNER_TEMP/browser/bin/activate"
           pip install playwright==1.55.0
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium
       - name: Start disposable Supabase with synthetic schema and both Edge Functions
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
