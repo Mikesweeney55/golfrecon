@@ -34,7 +34,7 @@ function database({prior,fail=false,existing=true}={}){
       },
       neq(k,v){this.data=this.data.filter(row=>row[k]!==v);return this},
       limit(){return this},
-      maybeSingle(){return {data:existing?{id:'r',scores:[]}:null}},
+      maybeSingle(){if(this.op)return this.error?{error:this.error}:{data:{id:"r"}};return {data:existing?{id:'r',scores:[]}:null}},
       update(values){
         this.op={table,values,where:{}};
         writes.push(this.op);
@@ -73,7 +73,8 @@ test('failed personal update cannot count as saved',async()=>{
 });
 const prior={id:'old',user_id:'u',played_on:'2026-06-01',gross:82,course_id:'green',scores:[4]};
 test('same score at a different course must not reassign the prior round',async()=>{
-  const {writes}=await seed({existing:false,prior});
+  const {writes,result}=await seed({existing:false,prior});
+  assert.match(result.errors.join(),/review course/i);
   assert.ok(!writes.some(w=>w.where.id==='old'));
 });
 test('same course link preserves previous detail and respects hole numbers',async()=>{
