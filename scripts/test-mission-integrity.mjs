@@ -112,3 +112,51 @@ test('different courses and tee times with identical results remain separate',()
   assert.equal(p.missions.length,2);
   assert.equal(cup.cupRounds,2);
 });
+
+function imported(id){
+  const r=w.grBuildCompletedMissionFromImport({id,date:'2026-06-01',courseId:'blue',locationName:'Blue',
+    title:'Blue round',teeTime:'08:00',participants:['p'],
+    results:[{player_name:'Player One',gross:82,net:74,finish_position:1,raw_points:16}]});
+  assert.equal(r.ok,true);
+  return r.mission;
+}
+const group=()=>({id:'group',members:[{id:'p',name:'Player One',aliases:[]}],missions:[]});
+test('correct a reloaded Mission without changing its personal link',()=>{
+  const p=group(),m=imported('a');
+  w.grUpsertMission(p,m);
+  w.grAttachScorecardSeeds(m,p);
+  const original=m.results[0].scorecard_seed.fingerprint;
+  const copy=structuredClone(m);
+  delete copy.outing_key;
+  w.grSetOfficialResults(copy,[{...copy.results[0],gross:83}],{platoon:p});
+  w.grAttachScorecardSeeds(copy,p);
+  assert.equal(copy.results[0].scorecard_seed.fingerprint,original);
+  assert.ok(w.grUpsertMission(p,copy).ok);
+  assert.equal(p.missions.length,1);
+  assert.equal(p.missions[0].results[0].gross,83);
+  assert.equal(w.grMyTimePointsStandings(p).rows[0].totalPoints,16);
+});
+test('explicit second round on the same course has a separate personal key and points',()=>{
+  const p=group();
+  for(const id of ['a','b']){
+    const m=imported(id);
+    assert.ok(w.grUpsertMission(p,m).ok);
+    w.grAttachScorecardSeeds(m,p);
+  }
+  assert.equal(p.missions.length,2);
+  assert.equal(new Set(p.missions.map(m=>m.results[0].scorecard_seed.fingerprint)).size,2);
+  assert.equal(w.grMyTimePointsStandings(p).rows[0].totalPoints,32);
+});
+test('a changed legacy upload with a fresh ID requires review before mutating standings',()=>{
+  const p=group();
+  for(const id of ['a','b']){
+    const m=imported(id);
+    delete m.outing_key;
+    m.notes='';
+    if(id==='b')m.results[0].gross++;
+    const r=w.grUpsertMission(p,m);
+    if(id==='b')assert.equal(r.needsReview,true);
+  }
+  assert.equal(p.missions.length,1);
+  assert.equal(p.missions[0].results[0].gross,82);
+});
