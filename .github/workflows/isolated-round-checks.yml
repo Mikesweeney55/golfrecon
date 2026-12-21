@@ -1,14 +1,15 @@
 name: Isolated Round checks
 on:
+  workflow_dispatch:
   push:
-    branches: ['codex/stabilize-missions-1ec0e83']
+    branches: ['codex/**', 'dev', 'develop']
     paths: ['scripts/**','supabase/**','*.js','index.html','.github/workflows/isolated-round-checks.yml']
 permissions:
   contents: read
 jobs:
   offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17
@@ -56,5 +57,39 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/browser"
           source "$RUNNER_TEMP/browser/bin/activate"
-          pip install playwright
-          CHROMIUM_PATH="$(which google-chrome)" python scripts/test-browser-offline.py
+          pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+          python scripts/test-browser-offline.py
+      - name: Check 12 and 18 hole import contracts
+        if: always()
+        run: node --test scripts/phase4.mjs
+
+  signed-in:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Install isolated browser
+        run: |
+          python -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - name: Start disposable Supabase with synthetic schema and both Edge Functions
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/phase4/start.sh
+      - name: Sign in, enter rounds and verify recovery
+        run: "$RUNNER_TEMP/browser/bin/python -u scripts/phase4/browser.py"
+      - name: Remove test containers and volumes
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/gr-phase4/supabase/config.toml"; then
+            cd "$RUNNER_TEMP/gr-phase4"
+            supabase stop --no-backup
+          fi
