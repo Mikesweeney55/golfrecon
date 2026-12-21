@@ -586,15 +586,16 @@ async function openImport(){
         const story=d.querySelector('#grPastStory')?.value.trim()||'';
         const guestList=[...new Set(guests.map(g=>String(g||'').trim()).filter(Boolean))];
         const photos=(typeof window.grCleanMissionPhotos==='function'?window.grCleanMissionPhotos(missionPhotos):missionPhotos.slice(0,photoMax));
-        const outingKey=typeof window.grComputeOutingKey==='function'
-          ? window.grComputeOutingKey(date,savedRows)
-          : (typeof window.grResultsFingerprint==='function'?`${date}|${window.grResultsFingerprint(savedRows)}`:'');
-        const already=(p.missions||[]).find(m=>{
-          if(!m||m.type==='war'||m.status!=='completed')return false;
-          if(outingKey&&typeof window.grOutingKeyOf==='function'&&window.grOutingKeyOf(m)===outingKey)return true;
-          return !!(outingKey&&String(m.date||'')===String(date||'')&&typeof window.grResultsFingerprint==='function'
-            &&`${date}|${window.grResultsFingerprint(m.results||[])}`===outingKey);
-        });
+        // An import has no trustworthy Mission id. Ask before changing any same-day result.
+        const matches=(p.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed'&&m.date===date);
+        let already=null;
+        if(matches.length){
+          const choices=matches.map((m,i)=>[String(i+1)+'.',m.title,m.locationName,m.teeTime].filter(Boolean).join(' '));
+          const answer=window.prompt(['Missions on '+date,'Enter the number to update its results, or 0 for a separate round.',...choices].join('\n'));
+          if(answer==null)return;
+          if(!/^\d+$/.test(answer.trim())||Number(answer)>matches.length)return alert('Choose a listed number or 0.');
+          already=matches[Number(answer)-1]||null;
+        }
         if(already){
           // Same outing — refresh keeper in place instead of creating a twin Mission.
           already.title=title||already.title;
@@ -603,7 +604,7 @@ async function openImport(){
           already.locationName=locationName||already.locationName;
           already.format=format||already.format;
           already.league_points=leaguePoints;
-          already.photos=photos;
+          if(photos.length)already.photos=photos;
           already.guests=guestList;
           if(story)already.recap_note=story;
           // Refresh official totals without dropping hole detail already saved on this outing.
@@ -647,7 +648,10 @@ async function openImport(){
           }
         }
         mission.photos=photos;
-        if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,mission);
+        if(typeof window.grUpsertMission==='function'){
+          const result=window.grUpsertMission(p,mission);
+          if(!result?.ok)return alert(result?.error||'Could not save Mission.');
+        }
         else{p.missions=p.missions||[];p.missions.push(mission)}
         if(typeof window.grNormalizePlatoonMissions==='function')window.grNormalizePlatoonMissions(p);
         if(typeof window.grWriteMissionPhotosSide==='function')window.grWriteMissionPhotosSide(p,mission.id,photos);
