@@ -5,7 +5,7 @@ let platoonSubpage='home',calendarCursor=null;
 function renderGroups(){try{if(typeof render==='function')render()}catch{}}
 function goSubpage(name){platoonSubpage=name||'home';renderGroups()}
 function subNav(){const tabs=[{id:'home',label:'Home'},{id:'calendar',label:'Calendar'},{id:'blog',label:'Locker'}];return `<nav class="gr-platoon-subnav" aria-label="Platoons sections">${tabs.map(t=>`<button type="button" class="gr-platoon-subtab ${platoonSubpage===t.id?'active':''}" data-gr-subnav="${t.id}">${E(t.label)}</button>`).join('')}</nav>`}
-function withSubNav(html){return `<div class="gr-platoons-shell">${html||''}${subNav()}</div>`}
+function withSubNav(html){return `<div class="gr-platoons-shell">${platoonSyncError?`<div role="status" class="platoon-notice">${E(platoonSyncError)} ${!platoonPending&&(platoonBlocked||hasPendingPlatoon())?'<button class="button secondary" onclick="reviewPlatoonCopy()">Review server copy</button>':''}</div>`:''}${html||''}${subNav()}</div>`}
 function subHead(title,sub){
   const p=typeof loadPlatoonLocal==='function'?loadPlatoonLocal():null;
   const name=p?.name||'My Time';
@@ -71,7 +71,7 @@ window.grWireTeeTimeWheel=wireTeeTimeWheel;
 function isoDate(y,m,d){return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
 function calendarView(){
   const p=loadPlatoonLocal(),cur=monthStart(),y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();
-  if(typeof runMyTimeCupRepair==='function')runMyTimeCupRepair(p,{push:true});
+  if(typeof runMyTimeCupRepair==='function')runMyTimeCupRepair(p,{push:false});
   const missions=(p.missions||[]).filter(x=>x.type!=='war'&&x.date&&!(typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(x))),map={};
   missions.forEach(x=>{const d=new Date(x.date+'T12:00:00');if(d.getFullYear()===y&&d.getMonth()===m)(map[d.getDate()]||=[]).push(x)});
   let cells='';
@@ -899,7 +899,7 @@ function groupsV15(){
     if(courseFixed){
       try{
         if(typeof writePlatoonLocal==='function')writePlatoonLocal(p);
-        if(typeof queuePlatoonServerSave==='function')queuePlatoonServerSave(p);
+
       }catch(e){console.warn('course name repair save',e)}
     }
   }
@@ -912,11 +912,11 @@ function groupsV15(){
       }
     }
     if(netsFixed&&typeof savePlatoonLocal==='function'){
-      try{savePlatoonLocal(p,true)}catch(e){console.warn('net hydrate save',e)}
+      try{writePlatoonLocal(p)}catch(e){console.warn('net hydrate save',e)}
     }
   }
   // Recompute My Time Points from every completed Mission upload (fixes double-counts).
-  runMyTimeCupRepair(p,{push:true});
+  runMyTimeCupRepair(p,{push:false});
   const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
   const missions=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
   const upcoming=missions.filter(m=>m.status!=='completed').sort((a,b)=>{
@@ -1655,7 +1655,7 @@ window.grOpenAccountSettings=()=>{
       if(typeof callPlatoonFunction==='function'){
         try{
           const out=await callPlatoonFunction({
-            action:'update_my_seat',
+            action:'update_my_seat',syncRevision:p.syncRevision,
             full_name:full,
             display_name:display,
             aliases
@@ -2198,13 +2198,16 @@ window.grRepairDoubledMission=async(id,btn)=>{
 };
 
 window.grDeleteMission=async(id,btn)=>{
+  if(platoonPending||platoonBlocked||hasPendingPlatoon())return alert('Finish syncing before deleting a Mission.');
   const p=loadPlatoonLocal(),m=(p.missions||[]).find(x=>x.id===id);if(!m)return;
   if(!confirm(`Delete ${m.title||'this Mission'}?\n\nThis permanently removes the Mission and its Platoon results. Your personal Golf Recon rounds are not deleted.`))return;
   const old=btn?.textContent||'🗑 Delete';
   if(btn){btn.disabled=true;btn.textContent='Deleting…'}
   try{
     if(typeof callPlatoonFunction==='function'){
-      const out=await callPlatoonFunction({action:'delete_mission',mission_id:id});
+      const deleteEpoch=++platoonEpoch;
+      const out=await callPlatoonFunction({action:'delete_mission',mission_id:id,syncRevision:p.syncRevision});
+      if(deleteEpoch!==platoonEpoch)throw new Error('Changes pending. Refresh to verify deletion.');
       if(out?.platoon&&typeof writePlatoonLocal==='function')writePlatoonLocal(out.platoon);
       else{p.missions=(p.missions||[]).filter(x=>x.id!==id);if(typeof writePlatoonLocal==='function')writePlatoonLocal(p);else savePlatoonLocal(p)}
     }else{p.missions=(p.missions||[]).filter(x=>x.id!==id);savePlatoonLocal(p)}
