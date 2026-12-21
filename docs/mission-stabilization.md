@@ -39,3 +39,15 @@ Observed 6 scripts parsed and 90 + 9 + 12 checks passed. Some older checks only 
 3. **Legacy history.** Obtain a verified backup and test restore before any approved data changes. Build a read-only report grouping suspect Missions, participants, personal round links, orphans, Cup totals and War children. Compare before and after by ID. Resolve ambiguous records individually. Do not run automated cleanup on production.
 4. **Staging.** Test the actual import dialog, cancellation, refresh, separate devices, photo retention, two equal scores, changed results and partial failure. Test Home, Calendar, Locker and standings after reload. Require an isolated backend. Preview guards may suppress writes.
 5. **Release review.** Refresh script cache versions in index.html. Review deploy-platoon-import.yml, which targets main, uses a trigger file and runs migration and deploy independently. Pin the reviewed revision, verify migrations before rollout, and test rollback with both legacy and new keys. Require explicit production authorization. Reverting source alone cannot undo data writes.
+
+## Review 2 · isolated branch
+
+Code recovery references are backup/main-20261220-1ec0e83 and backup/stabilization-20261220-df997f4. These cover Git history only.
+
+- Retired the competing mobile save override. The queue serializes group snapshots, checks server acknowledgement, prevents delayed refreshes from replacing pending edits and surfaces partial personal writes.
+- The proposed sync_revision column rejects stale writers. A failed request can leave partial group changes. A terminated worker can strand a busy token. Inspect before recovery. This is not a transaction across the entire group.
+- The shared Round writer and proposed gr_write_round function keep an existing UUID, use optimistic updates, record versions and support archive and restore. Separate putting details are still written after the Round transaction. Check retries. Automatic replay and same-score deletion on bootstrap were removed.
+- The new personal import offers same-day selection. Mission matching still uses a legacy single-candidate heuristic. Explicit links and verified hole counts remain release prerequisites. See golfrecon-model.md.
+- Run all scripts/test-*.mjs with Node 24. Run scripts/test-browser-offline.py with Playwright and a Chromium executable. The Node tests use synthetic stores. Neither migration has been executed, and browser behavior remains unverified.
+
+**Hold production.** Obtain a provider-managed backup and verify a restore. Test both SQL drafts in a disposable staging project with representative schema constraints, then deploy both functions alongside the matching browser bundle there. Check role grants, concurrent submissions, interrupted saves, archive and restore, cross-device conflicts, exact personal ID retention, and 9/12/18-hole cards. The current deployment workflow does not apply these drafts. No production rollout or historical repair is authorized by this log.
