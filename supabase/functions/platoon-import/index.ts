@@ -962,7 +962,10 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         if(priorList.length && (candidates.length!==1 || priorList.length>=12 || (gross==null&&net==null))){
           throw new Error("Cannot safely link personal round. Review course and score.");
         }
-        const prior=candidates[0];
+        const match=candidates[0];
+        // The query explicitly excludes our own key. Never take another
+        // Mission's round, even when course, date and total all match.
+        const prior=String(match?.source_key||"").startsWith("mission:")?null:match;
 
         if(prior?.id){
           const patch:any={
@@ -983,9 +986,10 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
           if(!roundHasAnyHoleScores(prior.scores)&&!String(prior.source||"").trim()){
             patch.source="Mission Import";
           }
-          const {error:linkErr}=await supabase.from("golfiq_rounds")
-            .update(patch).eq("id",prior.id).eq("user_id",member.user_id);
+          const {data:linkedRow,error:linkErr}=await supabase.from("golfiq_rounds")
+            .update(patch).eq("id",prior.id).eq("user_id",member.user_id).select("id").maybeSingle();
           if(linkErr)throw linkErr;
+          if(!linkedRow)throw new Error("Personal round was not linked");
           if(prior.import_id){
             try{
               const {data:imp}=await supabase.from("golfiq_round_imports")
