@@ -69,3 +69,20 @@ Test signed-in personal and Mission entry in both orders through the actual UI a
 ### Backlog · Phase 5
 
 Investigate historical War results treated as a course and personal Round. Reconcile source links and totals before correcting records. Keep Campaign feature ideas separate until stabilization is validated. Use docs/golfrecon-model.md for the agreed vocabulary.
+
+## Review 4 · Scope decision · December 20, 2026 ET
+
+Owner approved deferring 12-hole Mission support while continuing Phase 4 with 18-hole workflows. Keep the five previously reported 12-hole failures recorded as known failures (prior conversational report: 30/30 regression and 6/6 18-hole checks passed; 0/5 12-hole checks passed; not independently rerun in this review). Do not count deferred failures as passes or claim 12-hole support. Preserve existing 12-hole data; do not truncate or fabricate holes.
+
+### Deferred TODO
+- Remove hardcoded 18-hole assumptions in Mission entry/import and personal Round linking.
+- Verify 12-hole scoring, handicap handling, partial scorecards, persistence, and War leaderboards using Calusa Green in isolated staging.
+- Rerun the five known failing cases and full regression suite before declaring 12-hole support.
+
+### Continue Phase 4
+- [ ] Verify signed-in personal-first and Mission-first entry, duplicate prevention, edits and partial cards for 18-hole rounds.
+- [ ] Verify cross-device conflicts, failed saves/retries, archive/restore, and standings after reload.
+- [ ] Verify standalone Wars/Missions and existing historical data without production writes.
+- [ ] Verify isolated backend and browser workflows; obtain verified backup/restore before release.
+
+Documentation-only checkpoint. No tests rerun, migrations executed, or production changes authorized. Hold production. Campaign implementation remains separate.
