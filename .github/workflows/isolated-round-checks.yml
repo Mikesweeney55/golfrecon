@@ -29,6 +29,23 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -X -h 127.0.0.1 -U postgres -d golfrecon_disposable -f scripts/test-isolated-db.sql
+      - name: Verify synthetic backup and restore in a second empty database
+        env:
+          PGPASSWORD: test-only
+          PGUSER: postgres
+          PGHOST: 127.0.0.1
+        run: |
+          set -euo pipefail
+          docker_id="${{ job.services.postgres.id }}"
+          docker exec "$docker_id" pg_dump -U postgres -Fc golfrecon_disposable > "$RUNNER_TEMP/fixture.dump"
+          docker exec "$docker_id" createdb -U postgres golfrecon_restore
+          docker exec -i "$docker_id" pg_restore -U postgres -e -d golfrecon_restore < "$RUNNER_TEMP/fixture.dump"
+          for table in golfrecon_platoons golfiq_round_imports golfiq_rounds golfrecon_round_changes; do
+            for db in golfrecon_disposable golfrecon_restore; do
+              psql -XAt -v ON_ERROR_STOP=1 -d "$db" -c "SELECT to_jsonb(t) FROM public.$table t ORDER BY 1" > "$RUNNER_TEMP/$db"
+            done
+            cmp "$RUNNER_TEMP/golfrecon_disposable" "$RUNNER_TEMP/golfrecon_restore"
+          done
       - name: Run offline checks
         if: always()
         run: |
