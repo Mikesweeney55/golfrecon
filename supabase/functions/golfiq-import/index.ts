@@ -860,7 +860,7 @@ async function syncImportToCore(supabase, imp, userId) {
     import_id: imp.id,
     updated_at: new Date().toISOString()
   };
-  let matchQ = supabase.from("golfiq_rounds").select("*").eq("user_id", userId).eq("played_on", r.date).eq("course_id", c.id).eq("holes", roundValues.holes).neq("source_key", importKey);
+  let matchQ = supabase.from("golfiq_rounds").select("*").eq("user_id", userId).eq("played_on", r.date).eq("course_id", c.id).eq("holes", roundValues.holes).neq("source_key", importKey).not("source_key","like","mission:%");
   // Never .eq(col, null) — PostgREST sends eq.null and Postgres rejects integer "null".
   matchQ = gross == null ? matchQ.is("gross", null) : matchQ.eq("gross", gross);
   const { data: matches, error: matchErr } = await matchQ.limit(1);
@@ -922,7 +922,15 @@ async function syncAllImportsToCore(supabase, userId) {
     ascending: true
   });
   if (error) throw error;
-  for (const imp of imports || [])await syncImportToCore(supabase, imp, userId);
+  // Mission rows are written by platoon-import. Never replay stale totals over corrections.
+  const {data:linked,error:linkError}=await supabase.from("golfiq_rounds")
+    .select("import_id").eq("user_id",userId).like("source_key","mission:%");
+  if(linkError)throw linkError;
+  const owned=new Set((linked||[]).map(x=>x.import_id));
+  for (const imp of imports || []){
+    if(owned.has(imp.id)||imp.parsed?.round?.mission_fingerprint||imp.source_app==="Mission Import")continue;
+    await syncImportToCore(supabase,imp,userId);
+  }
   return (imports || []).length;
 }
 function cleanImportedCourseName(v) {
@@ -1086,31 +1094,7 @@ async function bootstrapCore(supabase, user) {
         limitedFromMission
       });
   }
-  const kept = [];
-  const seen = new Map();
-  for (const round of rounds){
-    const missionish = !!(round.missionFingerprint || /mission/i.test(String(round.source || "")));
-    const key = missionish ? `${round.date}|${round.courseId}|${round.gross ?? ""}` : "";
-    if (!key) { kept.push(round); continue; }
-    const prev = seen.get(key);
-    if (!prev) { seen.set(key, round); kept.push(round); continue; }
-    const prevCount = (prev.scores || []).filter((s)=>s != null && s !== "").length;
-    const nextCount = (round.scores || []).filter((s)=>s != null && s !== "").length;
-    const drop = nextCount > prevCount ? prev : round;
-    const keep = drop === round ? prev : round;
-    try {
-      await supabase.from("golfiq_rounds").delete().eq("id", drop.id).eq("user_id", user.id);
-      if (drop.supabaseImportId) {
-        await supabase.from("golfiq_round_imports").delete().eq("id", drop.supabaseImportId).eq("user_id", user.id);
-      }
-    } catch {}
-    seen.set(key, keep);
-    const idx = kept.findIndex((x)=>x.id === drop.id);
-    if (idx >= 0) kept[idx] = keep;
-    else if (!kept.some((x)=>x.id === keep.id)) kept.push(keep);
-  }
-  rounds.length = 0;
-  rounds.push(...kept);
+  // Reading history must not delete equal-score rounds or their original imports.
   const puttingDetails = (putRes.data || []).map((p)=>({
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,
