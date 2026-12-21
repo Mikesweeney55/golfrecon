@@ -1,4 +1,5 @@
 // Node 24+. Offline. Load production functions without starting Deno or connecting to Supabase.
+import {persistRound} from '../supabase/functions/_shared/round.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -14,7 +15,7 @@ function section(start,end){
 const code=section('async function upsertMissions','async function deleteMission')+
   section('function mergeMissingRoundArray','function mergeBlogPhotoBytes');
 const api=vm.runInNewContext(stripTypeScriptTypes(code)+'\n;({upsertMissions,seedLinkedPersonalRounds})',{
-  text:v=>String(v??'').trim(),keyFor:(v,d)=>v||d,crypto,
+  persistRound,text:v=>String(v??'').trim(),keyFor:(v,d)=>v||d,crypto,
   ensureMissionCourse:async()=>({id:'blue'})
 });
 function database({prior,fail=false,existing=true}={}){
@@ -24,7 +25,12 @@ function database({prior,fail=false,existing=true}={}){
     golfrecon_missions:[{id:'1',platoon_id:'group',client_key:'first'},{id:'2',platoon_id:'group',client_key:'later'}],
     golfrecon_mission_participants:[],golfiq_round_imports:[],golfiq_rounds:prior?[prior]:[]
   };
-  return {writes,from(table){
+  return {writes,async rpc(name,args){
+    assert.equal(name,'gr_write_round');
+    writes.push({table:'golfiq_rounds',values:args.proposed,where:{id:args.target_id}});
+    if(fail)return {error:new Error('simulated write failure')};
+    return {data:{...args.proposed,id:args.target_id||'added'}};
+  },from(table){
     assert.ok(table in tables,table);
     return {
       data:tables[table],select(){return this},eq(k,v){
@@ -34,7 +40,7 @@ function database({prior,fail=false,existing=true}={}){
       },
       neq(k,v){this.data=this.data.filter(row=>row[k]!==v);return this},
       limit(){return this},
-      maybeSingle(){if(this.op)return this.error?{error:this.error}:{data:{id:"r"}};return {data:existing?{id:'r',scores:[]}:null}},
+      maybeSingle(){if(this.op)return this.error?{error:this.error}:{data:{id:"r"}};return {data:existing?{id:'r',user_id:'u',scores:[]}:null}},
       update(values){
         this.op={table,values,where:{}};
         writes.push(this.op);
