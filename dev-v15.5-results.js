@@ -239,14 +239,14 @@ function openHoleImport(id){
         // Official gross/net/finish/points remain from locked snapshot; only hole detail attaches.
         m.results=merged.results;m.recap_note=String(d.querySelector('#gr155RecapNote')?.value||'').trim();
         if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(m,p);
-        let claimNote='';
         try{
-          if(typeof window.grClaimMissionScorecardsIntoPersonalDb==='function'){
-            const claim=window.grClaimMissionScorecardsIntoPersonalDb(p);
-            if(claim?.claimed)claimNote=` Your matching scorecard was merged into personal Golf Recon rounds on this device (blanks only).`;
-          }
-        }catch{}
-        try{await Promise.resolve(savePlatoonLocal(p));d.close();setTimeout(()=>{if(typeof render==='function')render();else enhanceAll()},0);alert(`Saved hole-by-hole detail for ${merged.saved} player${merged.saved===1?'':'s'}.${claimNote}`)}catch{}
+          const ack=await savePlatoonLocal(p);
+          if(ack?.error||(!ack?.local&&!ack?.revision))return alert(ack?.error||'Save unconfirmed.');
+          d.close();
+          if(ack.local)return alert('Preview saved on this device only.');
+          if(ack.partial)return alert('Mission saved. '+ack.partial+' personal round updates need review.');
+          alert(`Saved hole-by-hole detail for ${merged.saved} player${merged.saved===1?'':'s'}.`);
+        }catch(e){alert(e.message)}
       };
     }catch(e){out.innerHTML=`<div class="platoon-notice">${esc(e?.message||String(e))}</div>`}
     finally{btn.disabled=false;btn.textContent='Read Scorecards'}
