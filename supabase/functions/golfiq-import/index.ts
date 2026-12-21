@@ -1,3 +1,4 @@
+import { persistRound } from "../_shared/round.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const corsHeaders = {
@@ -803,7 +804,7 @@ function mergeBackfillParsed(existingParsed, backfillParsed) {
   ];
   return out;
 }
-async function syncImportToCore(supabase, imp, userId) {
+async function createPersonalRound(supabase, imp, userId, requestId, separate) {
   const parsed = imp?.parsed;
   const r = parsed?.round;
   if (!r) return;
@@ -815,15 +816,16 @@ async function syncImportToCore(supabase, imp, userId) {
       length: holes
     }, (_, i)=>{
       const hn = missionImport ? i + 1 : Number(c.hole_numbers?.[i] ?? i + 1);
-      const h = hd.find((x)=>Number(x.hole) === hn) || (missionImport ? null : hd[i]);
+      const h = hd.find((x)=>Number(x.hole) === hn) || (hd.some(x=>x.hole!=null) ? null : hd[i]);
       return h?.[key] ?? null;
     }));
   const boolArr = (key)=>arr(key).map((v)=>v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null);
   const gross = intOrNull(r.gross_score ?? imp.gross_score);
   const net = intOrNull(r.net_score ?? imp.net_score);
-  const scoreToPar = gross != null && Number.isFinite(Number(c.par)) ? gross - Number(c.par) : null;
-  const importKey = `import:${imp.id}`;
+  const scoreToPar = gross != null && c.par!=null && Number.isFinite(Number(c.par)) ? gross - Number(c.par) : null;
+  const importKey = `personal:${userId}:${requestId}`;
   const roundValues = {
+    source_key:importKey,
     user_id: userId,
     played_on: r.date,
     course_id: c.id,
@@ -860,40 +862,8 @@ async function syncImportToCore(supabase, imp, userId) {
     import_id: imp.id,
     updated_at: new Date().toISOString()
   };
-  let matchQ = supabase.from("golfiq_rounds").select("*").eq("user_id", userId).eq("played_on", r.date).eq("course_id", c.id).eq("holes", roundValues.holes).neq("source_key", importKey).not("source_key","like","mission:%");
-  // Never .eq(col, null) — PostgREST sends eq.null and Postgres rejects integer "null".
-  matchQ = gross == null ? matchQ.is("gross", null) : matchQ.eq("gross", gross);
-  const { data: matches, error: matchErr } = await matchQ.limit(1);
-  if (matchErr) throw matchErr;
-  const existing = (matches || [])[0];
-  if (existing) {
-    const mergedValues = {
-      ...roundValues,
-      scores: mergeMissingArray(existing.scores, roundValues.scores),
-      fairways: mergeMissingArray(existing.fairways, roundValues.fairways),
-      gir: mergeMissingArray(existing.gir, roundValues.gir),
-      putts: mergeMissingArray(existing.putts, roundValues.putts),
-      chips: mergeMissingArray(existing.chips, roundValues.chips),
-      sand: mergeMissingArray(existing.sand, roundValues.sand),
-      penalties: mergeMissingArray(existing.penalties, roundValues.penalties),
-      fairway_distribution: mergeDirectionalObject(existing.fairway_distribution, roundValues.fairway_distribution),
-      gir_distribution: mergeDirectionalObject(existing.gir_distribution, roundValues.gir_distribution)
-    };
-    const { error: updateErr } = await supabase.from("golfiq_rounds").update(mergedValues).eq("id", existing.id).eq("user_id", userId);
-    if (updateErr) throw updateErr;
-    const { error: dupDelErr } = await supabase.from("golfiq_rounds").delete().eq("source_key", importKey).eq("user_id", userId);
-    if (dupDelErr) throw dupDelErr;
-  } else {
-    const { error: roundErr } = await supabase.from("golfiq_rounds").upsert({
-      source_key: importKey,
-      ...roundValues
-    }, {
-      onConflict: "source_key"
-    });
-    if (roundErr) throw roundErr;
-  }
-  const { error: importPutDelErr } = await supabase.from("golfiq_putting_details").delete().eq("import_id", imp.id).eq("user_id", userId);
-  if (importPutDelErr) throw importPutDelErr;
+  const saved=await persistRound(supabase,null,roundValues,"personal",{...imp,course_id:c.id},separate);
+  imp.id=saved.import_id;
   const putRows = hd.filter((h)=>h.first_putt_distance_ft != null && h.putts != null).map((h)=>({
       user_id: userId,
       source_key: `import:${imp.id}:putt:${h.hole}`,
@@ -907,31 +877,12 @@ async function syncImportToCore(supabase, imp, userId) {
       updated_at: new Date().toISOString()
     }));
   if (putRows.length) {
-    if (existing) {
-      const { error: legacyPutDelErr } = await supabase.from("golfiq_putting_details").delete().eq("user_id", userId).eq("round_date", r.date).eq("course_id", c.id).is("import_id", null);
-      if (legacyPutDelErr) throw legacyPutDelErr;
-    }
     const { error: putErr } = await supabase.from("golfiq_putting_details").upsert(putRows, {
       onConflict: "source_key"
     });
     if (putErr) throw putErr;
   }
-}
-async function syncAllImportsToCore(supabase, userId) {
-  const { data: imports, error } = await supabase.from("golfiq_round_imports").select("id,user_id,source_app,course_name,course_id,played_on,tees,holes,gross_score,net_score,total_putts,fairways_hit,gir,parsed").eq("user_id", userId).order("created_at", {
-    ascending: true
-  });
-  if (error) throw error;
-  // Mission rows are written by platoon-import. Never replay stale totals over corrections.
-  const {data:linked,error:linkError}=await supabase.from("golfiq_rounds")
-    .select("import_id").eq("user_id",userId).like("source_key","mission:%");
-  if(linkError)throw linkError;
-  const owned=new Set((linked||[]).map(x=>x.import_id));
-  for (const imp of imports || []){
-    if(owned.has(imp.id)||imp.parsed?.round?.mission_fingerprint||imp.source_app==="Mission Import")continue;
-    await syncImportToCore(supabase,imp,userId);
-  }
-  return (imports || []).length;
+  return saved;
 }
 function cleanImportedCourseName(v) {
   let s = String(v || "").replace(/\s+/g, " ").trim();
@@ -946,7 +897,7 @@ function cleanImportedCourseName(v) {
 async function bootstrapCore(supabase, user) {
   await ensureUserProfile(supabase, user);
   const claimedLegacy = await claimLegacyData(supabase, user);
-  const importedCount = await syncAllImportsToCore(supabase, user.id);
+  // Loading a dashboard must never replay old scorecards against corrected rounds.
   const [profileRes, coursesRes, roundsRes, putRes, clubsRes] = await Promise.all([
     supabase.from("golfiq_user_profiles").select("*").eq("user_id", user.id).single(),
     supabase.from("golfiq_courses").select("*").order("name", {
@@ -1000,8 +951,13 @@ async function bootstrapCore(supabase, user) {
       c.id,
       c
     ]));
-  const rounds = [];
+  const rounds = [], archivedRounds=[], archivedImports=new Set();
   for (const r of (roundsRes.data || [])){
+      if(r.archived_at){
+        archivedRounds.push({id:r.id,date:r.played_on,courseId:r.course_id,gross:r.gross});
+        if(r.import_id)archivedImports.add(r.import_id);
+        continue;
+      }
       const sourceKey = r.source_key || null;
       const missionFingerprint = typeof sourceKey === "string" && sourceKey.startsWith("mission:") ? sourceKey.slice("mission:".length) : null;
       const scores = r.scores || [];
@@ -1012,63 +968,7 @@ async function bootstrapCore(supabase, user) {
       let fairways = r.fairways || [];
       let gir = r.gir || [];
       let putts = r.putts || [];
-      // Mission rounds are 18-hole rounds. A front-nine card is incomplete detail, not a 9-hole round.
-      if (Number(holes) !== 18 && (missionFingerprint || /mission/i.test(String(r.source || "")))) {
-        holes = 18;
-        const pad = (arr)=>Array.from({length: 18}, (_, i)=>(Array.isArray(arr) ? arr[i] : null) ?? null);
-        roundScores = pad(scores);
-        fairways = pad(fairways);
-        gir = pad(gir);
-        putts = pad(putts);
-        await supabase.from("golfiq_rounds").update({
-          holes: 18,
-          scores: roundScores,
-          fairways,
-          gir,
-          putts,
-          updated_at: new Date().toISOString()
-        }).eq("id", r.id).eq("user_id", user.id);
-      }
-      let courseId = r.course_id;
-      if (missionFingerprint || /mission/i.test(String(r.source || ""))) {
-        const bound = (coursesRes.data || []).find((c)=>String(c.id) === String(courseId));
-        const boundHoles = Array.isArray(bound?.hole_numbers) ? bound.hole_numbers.length : 0;
-        if (!bound || boundHoles < 18) {
-          const rebound = await ensureCoreCourse(supabase, {
-            course_name: bound?.base_name || bound?.name || "Mission Course",
-            tees: bound?.tees || "",
-            holes: 18,
-            holes_detail: [],
-            source_app: "Mission Import",
-            mission_fingerprint: missionFingerprint
-          });
-          if (rebound?.id && String(rebound.id) !== String(courseId)) {
-            courseId = rebound.id;
-            await supabase.from("golfiq_rounds").update({
-              course_id: courseId,
-              holes: 18,
-              updated_at: new Date().toISOString()
-            }).eq("id", r.id).eq("user_id", user.id);
-            if (!courses.some((c)=>String(c.id) === String(rebound.id))) {
-              courses.push({
-                id: rebound.id,
-                name: rebound.name,
-                baseName: rebound.base_name || rebound.name,
-                tees: rebound.tees,
-                yardage: rebound.yardage ?? 0,
-                slope: rebound.slope == null ? null : Number(rebound.slope),
-                rating: rebound.rating == null ? null : Number(rebound.rating),
-                par: rebound.par,
-                pars: rebound.pars || [],
-                holeNumbers: rebound.hole_numbers || [],
-                handicaps: rebound.handicaps || [],
-                segment: rebound.segment,
-                imported: rebound.imported
-              });
-            }
-          }
-        }
-      }
+      const courseId=r.course_id;
       rounds.push({
         id: r.id,
         date: r.played_on,
@@ -1095,7 +995,7 @@ async function bootstrapCore(supabase, user) {
       });
   }
   // Reading history must not delete equal-score rounds or their original imports.
-  const puttingDetails = (putRes.data || []).map((p)=>({
+  const puttingDetails = (putRes.data || []).filter(x=>!archivedImports.has(x.import_id)).map((p)=>({
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,
       hole: p.hole,
@@ -1128,7 +1028,8 @@ async function bootstrapCore(supabase, user) {
     rounds,
     puttingDetails,
     clubStats,
-    importedCount,
+    archivedRounds,
+    importedCount:rounds.length,
     claimedLegacy
   };
 }
@@ -1369,51 +1270,26 @@ ${transcript}`;
           if ((a[i] === null || a[i] === undefined) && b[i] !== null && b[i] !== undefined) filled++;
         }
       };
-      // Keep the import audit record in sync when present, but ALWAYS write hole
-      // detail onto the exact golfiq_rounds row the client asked to update.
-      // Matching via syncImportToCore (date/course/gross) often missed Mission-
-      // seeded rounds and left the original totals-only row unchanged.
-      let mergedParsed = parsed;
-      if (target.import_id) {
-        const { data: imp, error: impErr } = await supabase.from("golfiq_round_imports").select("id,user_id,source_app,course_name,course_id,played_on,tees,holes,gross_score,net_score,total_putts,fairways_hit,gir,parsed").eq("id", target.import_id).eq("user_id", user.id).maybeSingle();
-        if (impErr) throw impErr;
-        if (imp) {
-          mergedParsed = mergeBackfillParsed(imp.parsed, parsed);
-          const mr = mergedParsed.round;
-          const { error: updImpErr } = await supabase.from("golfiq_round_imports").update({
-            parsed: mergedParsed,
-            total_putts: mr.total_putts,
-            fairways_hit: mr.fairways_hit,
-            gir: mr.gir,
-            raw_meta: {
-              confidence: mergedParsed.confidence,
-              warnings: mergedParsed.warnings,
-              backfilled: true
-            }
-          }).eq("id", target.import_id).eq("user_id", user.id);
-          if (updImpErr) throw updImpErr;
-        }
+      const incomingRound=parsed.round;
+      if(incomingRound.date&&incomingRound.date!==target.played_on)throw Error("Review the date before adding to this round.");
+      if(incomingRound.course_id&&incomingRound.course_id!==target.course_id)throw Error("Review the course before adding to this round.");
+      let mergedParsed=parsed;
+      if(target.import_id){
+        const {data:imp,error}=await supabase.from("golfiq_round_imports").select("parsed")
+          .eq("id",target.import_id).eq("user_id",user.id).single();
+        if(error)throw error;
+        mergedParsed=mergeBackfillParsed(imp.parsed,parsed);
       }
       let { data: c, error: cErr } = await supabase.from("golfiq_courses").select("*").eq("id", target.course_id).single();
       if (cErr) throw cErr;
       const br = mergedParsed.round || {};
-      const missionCourseShort = (Array.isArray(c?.hole_numbers) ? c.hole_numbers.length : 0) < 18;
-      if (missionCourseShort && (br.mission_fingerprint || br.missionFingerprint || /mission/i.test(String(target.source || br.source_app || "")) || String(target.source_key || "").startsWith("mission:"))) {
-        c = await ensureCoreCourse(supabase, {
-          ...br,
-          holes: 18,
-          source_app: br.source_app || target.source || "Mission Import",
-          mission_fingerprint: br.mission_fingerprint || br.missionFingerprint || String(target.source_key || "").replace(/^mission:/, "")
-        });
-      }
-      const hd = (br.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
-      const missionBackfill = !!(br.mission_fingerprint || br.missionFingerprint || target.source_key && String(target.source_key).startsWith("mission:") || /mission/i.test(String(target.source || br.source_app || "")));
-      const holes = missionBackfill ? 18 : (Number(target.holes) || Number(c.hole_numbers?.length) || hd.length || 18);
+      const hd=(incomingRound.holes_detail||[]).slice().sort((a,b)=>Number(a.hole)-Number(b.hole));
+      const holes=Number(target.holes)||18;
       const incoming = (key, booleanMode = false)=>Array.from({
           length: holes
         }, (_, i)=>{
-          const hn = missionBackfill ? i + 1 : Number(c.hole_numbers?.[i] ?? i + 1);
-          const h = hd.find((x)=>Number(x.hole) === hn) || (missionBackfill ? null : hd[i]);
+          const hn = Number(c.hole_numbers?.[i] ?? i + 1);
+          const h = hd.find((x)=>Number(x.hole) === hn) || (hd.some(x=>x.hole!=null) ? null : hd[i]);
           const v = h?.[key] ?? null;
           if (booleanMode) return v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null;
           return v;
@@ -1456,10 +1332,14 @@ ${transcript}`;
       countFilled(target.penalties, merged.penalties);
       if (!target.fairway_distribution && merged.fairway_distribution) filled++;
       if (!target.gir_distribution && merged.gir_distribution) filled++;
-      const { error: roundUpdErr } = await supabase.from("golfiq_rounds").update(merged).eq("id", roundId).eq("user_id", user.id);
-      if (roundUpdErr) throw roundUpdErr;
-      const { data: existingPut, error: putReadErr } = await supabase.from("golfiq_putting_details").select("hole").eq("user_id", user.id).eq("round_date", target.played_on).eq("course_id", target.course_id);
-      if (putReadErr) throw putReadErr;
+      await persistRound(supabase,target,{
+        ...merged,user_id:user.id,scores:incoming("score"),
+        gross:intOrNull(incomingRound.gross_score),net:intOrNull(incomingRound.net_score)
+      },"backfill",{parsed:mergedParsed});
+      let putQuery=supabase.from("golfiq_putting_details").select("hole").eq("user_id",user.id);
+      putQuery=target.import_id?putQuery.eq("import_id",target.import_id):putQuery.like("source_key",`backfill:${roundId}:putt:%`);
+      const {data:existingPut,error:putReadErr}=await putQuery;
+      if(putReadErr)throw putReadErr;
       const known = new Set((existingPut || []).map((x)=>Number(x.hole)));
       const newPut = hd.filter((h)=>h.first_putt_distance_ft != null && h.putts != null && !known.has(Number(h.hole))).map((h)=>({
           user_id: user.id,
@@ -1491,28 +1371,14 @@ ${transcript}`;
         }
       });
     }
-    if (body.action === "delete") {
-      const id = String(body.id || "").trim();
-      if (!id) throw new Error("Missing import id.");
-      const supabase = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
-      // Delete normalized child data first, then the canonical round,
-      // then the raw import/audit record so it cannot be recreated on bootstrap.
-      const { error: putErr } = await supabase.from("golfiq_putting_details").delete().eq("import_id", id).eq("user_id", user.id);
-      if (putErr) throw putErr;
-      const { error: roundErr } = await supabase.from("golfiq_rounds").delete().eq("import_id", id).eq("user_id", user.id);
-      if (roundErr) throw roundErr;
-      const { error: importErr } = await supabase.from("golfiq_round_imports").delete().eq("id", id).eq("user_id", user.id);
-      if (importErr) throw importErr;
-      return new Response(JSON.stringify({
-        ok: true,
-        id,
-        deleted: true
-      }), {
-        headers: {
-          ...corsHeaders,
-          "Content-Type": "application/json"
-        }
-      });
+    if (body.action === "delete" || body.action==="restore") {
+      const db=createClient(Deno.env.get("SUPABASE_URL"),Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
+      const restore=body.action==="restore";
+      const {data:row,error}=await db.from("golfiq_rounds").select("*").eq("user_id",user.id)
+        .eq(restore?"id":"import_id",String(body.id||"")).single();
+      if(error)throw error;
+      const saved=await persistRound(db,row,{user_id:user.id},restore?"restore":"archive");
+      return Response.json({ok:true,round_id:saved.id},{headers:corsHeaders});
     }
     if (body.action === "update") {
       const id = String(body.id || "").trim();
@@ -1545,11 +1411,14 @@ ${transcript}`;
         gross_score: intOrNull(r.gross_score),
         net_score: intOrNull(r.net_score)
       };
-      const { error: updateErr } = await supabase.from("golfiq_round_imports").update(updateRow).eq("id", id).eq("user_id", user.id);
-      if (updateErr) throw updateErr;
-      const { data: updatedImport, error: updatedReadErr } = await supabase.from("golfiq_round_imports").select("id,user_id,source_app,course_name,course_id,played_on,tees,holes,gross_score,net_score,total_putts,fairways_hit,gir,parsed").eq("id", id).eq("user_id", user.id).single();
-      if (updatedReadErr) throw updatedReadErr;
-      await syncImportToCore(supabase, updatedImport, user.id);
+      const {data:target,error:targetErr}=await supabase.from("golfiq_rounds").select("*")
+        .eq("import_id",id).eq("user_id",user.id).single();
+      if(targetErr)throw targetErr;
+      const course=await ensureCoreCourse(supabase,r);
+      await persistRound(supabase,target,{
+        user_id:user.id,played_on:r.date,course_id:course.id,gross:updateRow.gross_score,net:updateRow.net_score,
+        score_to_par:updateRow.gross_score!=null&&course.par!=null?updateRow.gross_score-Number(course.par):null
+      },"edit",updateRow);
       return new Response(JSON.stringify({
         ok: true,
         id,
@@ -1569,25 +1438,9 @@ ${transcript}`;
       const supabase = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
       const saveGross = intOrNull(r.gross_score);
       const saveHoles = intOrNull(r.holes) || 18;
-      let q = supabase.from("golfiq_round_imports").select("id").eq("played_on", r.date).eq("holes", saveHoles).eq("user_id", user.id);
-      q = saveGross == null ? q.is("gross_score", null) : q.eq("gross_score", saveGross);
-      if ((r.tees || "").trim()) q = q.ilike("tees", (r.tees || "").trim());
-      if ((r.course_name || "").trim()) q = q.ilike("course_name", (r.course_name || "").trim());
-      const { data: dupes, error: dupErr } = await q.limit(1);
-      if (dupErr) throw dupErr;
-      if (dupes && dupes.length) {
-        return new Response(JSON.stringify({
-          ok: true,
-          duplicate: true,
-          id: dupes[0].id
-        }), {
-          headers: {
-            ...corsHeaders,
-            "Content-Type": "application/json"
-          }
-        });
-      }
-      const { data, error } = await supabase.from("golfiq_round_imports").insert({
+      const requestId=String(body.round_request_id||"");
+      if(!/^[0-9a-f-]{36}$/i.test(requestId))throw Error("Reload GolfRecon before saving a new round.");
+      const imp={
         user_id: user.id,
         source_app: r.source_app || "18Birdies",
         course_name: r.course_name,
@@ -1605,14 +1458,10 @@ ${transcript}`;
           confidence: parsed.confidence,
           warnings: parsed.warnings
         }
-      }).select("id").single();
-      if (error) throw error;
-      const { data: savedImport, error: savedErr } = await supabase.from("golfiq_round_imports").select("id,user_id,source_app,course_name,course_id,played_on,tees,holes,gross_score,net_score,total_putts,fairways_hit,gir,parsed").eq("id", data.id).eq("user_id", user.id).single();
-      if (savedErr) throw savedErr;
-      await syncImportToCore(supabase, savedImport, user.id);
+      };
+      const saved=await createPersonalRound(supabase,imp,user.id,requestId,body.separate===true);
       return new Response(JSON.stringify({
-        ok: true,
-        id: data.id,
+        ok:true,id:saved.import_id,round_id:saved.id,
         coreSynced: true
       }), {
         headers: {
