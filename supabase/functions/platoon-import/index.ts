@@ -1,3 +1,4 @@
+import { persistRound } from "../_shared/round.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -956,97 +957,40 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
       if(!playedOn){skipped++;continue}
       try{
         const {data:existing,error:exErr}=await supabase.from("golfiq_rounds")
-          .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
+          .select("*").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
         if(exErr)throw exErr;
         const course=await ensureMissionCourse(supabase,seed,mission);
-        if(existing){
-          const {data:row,error:readErr}=await supabase.from("golfiq_rounds").select("id,scores,holes,course_id,source,gross,net,updated_at").eq("id",existing.id).maybeSingle();
-          if(readErr)throw readErr;
-          if(!row)throw new Error("Linked round disappeared before update");
-          if(row.course_id && row.course_id!==course.id)throw new Error("Linked round course conflict");
-          const priorScores=Array.isArray(row.scores)?row.scores:[];
-          const nextScores=seedScores.map((v,i)=>text(priorScores[i])?priorScores[i]:v);
-          const patch:any={holes,scores:nextScores,course_id:course.id,updated_at:new Date().toISOString()};
-          if(row.source==="Mission Import"){
-            if(gross!=null){
-              patch.gross=gross;
-              if(course.par!=null)patch.score_to_par=gross-Number(course.par);
-            }
-            if(net!=null)patch.net=net;
-          }
-          let write=supabase.from("golfiq_rounds").update(patch).eq("id",existing.id).eq("user_id",member.user_id);
-          if(row.updated_at)write=write.eq("updated_at",row.updated_at);
-          const {data:updated,error:writeErr}=await write.select("id").maybeSingle();
-          if(writeErr)throw writeErr;
-          if(!updated)throw new Error("Linked round was not updated");
-          saved++;
-          continue;
+        const contribution:any={
+          user_id:member.user_id,source_key:sourceKey,played_on:playedOn,course_id:course.id,
+          gross,net,holes,scores:seedScores,
+          score_to_par:gross!=null&&course.par!=null?gross-Number(course.par):null
+        };
+        for(const [field,key] of Object.entries({fairways:"fairway_hit",gir:"gir",putts:"putts",chips:"chips",sand:"sand",penalties:"penalties"})){
+          contribution[field]=Array.from({length:holes},(_,i)=>{
+            const h=numbered?holeRows.find((x:any)=>Number(x?.hole)===i+1):holeRows[i];
+            return total(h?.[key]);
+          });
         }
-        // Round-first path: reuse an existing personal round on the same day/score.
-        let priorQ=supabase.from("golfiq_rounds")
-          .select("id,source_key,course_id,gross,net,scores,import_id,holes,source")
-          .eq("user_id",member.user_id)
-          .eq("played_on",playedOn)
-          .neq("source_key",sourceKey)
-          .limit(12);
-        if(gross!=null)priorQ=priorQ.eq("gross",gross);
-        else if(net!=null)priorQ=priorQ.eq("net",net);
-        const {data:priors,error:priorErr}=await priorQ;
+        if(existing){
+          await persistRound(supabase,existing,contribution,"mission");
+          saved++;continue;
+        }
+        const {data:priors,error:priorErr}=await supabase.from("golfiq_rounds").select("*")
+          .eq("user_id",member.user_id).eq("played_on",playedOn).limit(50);
         if(priorErr)throw priorErr;
-        const priorList=Array.isArray(priors)?priors:[];
-        const candidates=priorList.filter((row:any)=>String(row.course_id||"")===String(course.id));
-        if(priorList.length && (candidates.length!==1 || priorList.length>=12 || (gross==null&&net==null))){
+        const rows=priors||[];
+        const personal=rows.filter((r:any)=>!r.archived_at&&!String(r.source_key||"").startsWith("mission:"));
+        const candidates=personal.filter((r:any)=>r.course_id===course.id);
+        const match=candidates[0];
+        const exact=match && ((gross!=null&&match.gross===gross)||(net!=null&&match.net===net));
+        if(rows.length>=50 || candidates.length>1 || (match&&!exact) ||
+            (!match&&personal.some((r:any)=>gross!=null && r.gross===gross))){
           throw new Error("Cannot safely link personal round. Review course and score.");
         }
-        const match=candidates[0];
-        // The query explicitly excludes our own key. Never take another
-        // Mission's round, even when course, date and total all match.
-        const prior=String(match?.source_key||"").startsWith("mission:")?null:match;
-
-        if(prior?.id){
-          const patch:any={
-            source_key:sourceKey,
-            holes:18,
-            course_id:course.id,
-            updated_at:new Date().toISOString()
-          };
-          if(prior.net==null&&net!=null)patch.net=net;
-          if(prior.gross==null&&gross!=null)patch.gross=gross;
-          if(hasHoleScores){
-            patch.scores=mergeMissingRoundArray(
-              Array.from({length:18},(_,i)=>Array.isArray(prior.scores)?(prior.scores[i]??null):null),
-              seedScores
-            );
-          }
-          // Keep a richer source label if the golfer already imported a full scorecard.
-          if(!roundHasAnyHoleScores(prior.scores)&&!String(prior.source||"").trim()){
-            patch.source="Mission Import";
-          }
-          const {data:linkedRow,error:linkErr}=await supabase.from("golfiq_rounds")
-            .update(patch).eq("id",prior.id).eq("user_id",member.user_id).select("id").maybeSingle();
-          if(linkErr)throw linkErr;
-          if(!linkedRow)throw new Error("Personal round was not linked");
-          if(prior.import_id){
-            try{
-              const {data:imp}=await supabase.from("golfiq_round_imports")
-                .select("id,parsed,raw_meta").eq("id",prior.import_id).eq("user_id",member.user_id).maybeSingle();
-              if(imp){
-                const parsed=imp.parsed&&typeof imp.parsed==="object"?structuredClone(imp.parsed):{round:{}};
-                parsed.round=parsed.round||{};
-                parsed.round.mission_id=text(seed.mission_id)||text(mission.id)||parsed.round.mission_id||null;
-                parsed.round.mission_title=text(seed.mission_title)||text(mission.title)||parsed.round.mission_title||null;
-                parsed.round.mission_fingerprint=seed.fingerprint;
-                parsed.round.limited_from_mission=false;
-                const rawMeta={...(imp.raw_meta&&typeof imp.raw_meta==="object"?imp.raw_meta:{}),mission_fingerprint:seed.fingerprint,linked_from_mission:true};
-                await supabase.from("golfiq_round_imports").update({parsed,raw_meta:rawMeta}).eq("id",imp.id).eq("user_id",member.user_id);
-              }
-            }catch{}
-          }
-          linked++;
-          saved++;
-          continue;
+        if(match){
+          await persistRound(supabase,match,contribution,"mission");
+          linked++;saved++;continue;
         }
-
         const parsed={
           confidence:seed.limited?0.55:1,
           round:{
@@ -1064,45 +1008,13 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
             limited_from_mission:!!seed.limited||!hasHoleScores
           }
         };
-        const {data:imp,error:impErr}=await supabase.from("golfiq_round_imports").insert({
-          user_id:member.user_id,
-          source_app:"Mission Import",
-          course_name:parsed.round.course_name,
-          course_id:course.id,
-          played_on:playedOn,
-          tees:null,
-          holes,
-          gross_score:gross,
-          net_score:net,
-          total_putts:null,
-          fairways_hit:null,
-          gir:null,
-          parsed,
+        await persistRound(supabase,null,{
+          ...contribution,source:"Mission Import",import_confidence:parsed.confidence
+        },"mission",{
+          source_app:"Mission Import",course_name:parsed.round.course_name,course_id:course.id,
+          played_on:playedOn,holes,gross_score:gross,net_score:net,parsed,
           raw_meta:{mission_fingerprint:seed.fingerprint,limited:!!seed.limited||!hasHoleScores}
-        }).select("id").single();
-        if(impErr)throw impErr;
-        const roundValues={
-          user_id:member.user_id,
-          source_key:sourceKey,
-          played_on:playedOn,
-          course_id:course.id,
-          gross,net,
-          score_to_par:gross!=null&&Number.isFinite(Number(course.par))?gross-Number(course.par):null,
-          holes,
-          scores:seedScores,
-          fairways:Array(holes).fill(null),
-          gir:Array(holes).fill(null),
-          putts:Array(holes).fill(null),
-          chips:Array(holes).fill(null),
-          sand:Array(holes).fill(null),
-          penalties:Array(holes).fill(null),
-          source:"Mission Import",
-          import_confidence:parsed.confidence,
-          import_id:imp.id,
-          updated_at:new Date().toISOString()
-        };
-        const {error:roundErr}=await supabase.from("golfiq_rounds").upsert(roundValues,{onConflict:"source_key"});
-        if(roundErr)throw roundErr;
+        });
         saved++;
       }catch(e:any){
         errors.push(String(e?.message||e));
