@@ -51,3 +51,21 @@ Code recovery references are backup/main-20261220-1ec0e83 and backup/stabilizati
 - Run all scripts/test-*.mjs with Node 24. Run scripts/test-browser-offline.py with Playwright and a Chromium executable. The Node tests use synthetic stores. Neither migration has been executed, and browser behavior remains unverified.
 
 **Hold production.** Obtain a provider-managed backup and verify a restore. Test both SQL drafts in a disposable staging project with representative schema constraints, then deploy both functions alongside the matching browser bundle there. Check role grants, concurrent submissions, interrupted saves, archive and restore, cross-device conflicts, exact personal ID retention, and 9/12/18-hole cards. The current deployment workflow does not apply these drafts. No production rollout or historical repair is authorized by this log.
+
+## Review 3 · Phase 3 checkpoint · December 20, 2026 ET
+
+Branch under test at d2cd349. The temporary Supabase preview used PostgreSQL 17 with the application schema and no copied data. Initial user, Platoon, Round and import counts were zero. Both draft migrations applied. The preview was deleted after testing and the branch list was checked.
+
+- The database writer accepted synthetic 12-hole and 18-hole records. Retrying a creation preserved identity. Enrichment, archive and restore kept both the Round ID and import ID. Stale changes were rejected.
+- Two concurrent requests using the same version yielded one accepted edit and one rejected stale edit.
+- The database rejected an implicit duplicate and accepted an explicitly separate same-day Round with the same score. A failed course reference rolled back without leaving an extra import.
+- Synthetic data round-tripped through JSON into temporary tables. All 19 rows across five tables matched, including three import links and ten change-history links. This did not test a provider snapshot restore.
+- The scheduled backup screen showed two available restore points. Storage objects are excluded. No production changes were made.
+
+### Next priority · Phase 4
+
+Test signed-in personal and Mission entry in both orders through the actual UI and Edge Functions with an isolated backend. Verify 12-hole Missions specifically because the Mission importer assumes 18. Test conflicting scores, cross-device edits and archive recovery. Browser checks and a full backup restore remain unverified. The temporary preview no longer exists. Keep production on hold.
+
+### Backlog · Phase 5
+
+Investigate historical War results treated as a course and personal Round. Reconcile source links and totals before correcting records. Keep Campaign feature ideas separate until stabilization is validated. Use docs/golfrecon-model.md for the agreed vocabulary.
