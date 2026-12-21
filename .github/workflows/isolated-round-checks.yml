@@ -1,0 +1,43 @@
+name: Isolated Round checks
+on:
+  push:
+    branches: ['codex/stabilize-missions-1ec0e83']
+    paths: ['scripts/**','supabase/**','*.js','index.html','.github/workflows/isolated-round-checks.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: golfrecon_disposable
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test migrations on synthetic data
+        env:
+          PGPASSWORD: test-only
+        run: psql -X -h 127.0.0.1 -U postgres -d golfrecon_disposable -f scripts/test-isolated-db.sql
+      - name: Run offline checks
+        if: always()
+        run: |
+          set -e
+          for check in scripts/test-*.mjs; do node "$check"; done
+      - name: Check navigation without external requests
+        if: always()
+        run: |
+          python -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright
+          CHROMIUM_PATH="$(which google-chrome)" python scripts/test-browser-offline.py
