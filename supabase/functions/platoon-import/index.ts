@@ -768,10 +768,8 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
   const {data:existing,error:eErr}=await supabase.from("golfrecon_missions").select("id,client_key").eq("platoon_id",platoonId);
   if(eErr)throw eErr;
   const byKey=new Map((existing||[]).filter((m:any)=>m.client_key).map((m:any)=>[m.client_key,m]));
-  const incomingKeys=new Set<string>();
   for(const mission of incoming){
     const clientKey=keyFor(mission?.id,`mission-${crypto.randomUUID()}`);
-    incomingKeys.add(clientKey);
     const found=byKey.get(clientKey);
     if(found&&!overwrite)continue;
     const row={
@@ -800,16 +798,8 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
       if(dropErr)throw dropErr;
     }
   }
-  // Reconcile: Missions removed locally (e.g. twin outing collapsed) must leave the server too.
-  // Guard empty snapshots so a corrupt/partial save cannot wipe the season.
-  if(overwrite&&incomingKeys.size>0){
-    for(const ex of (existing||[])){
-      const k=text(ex?.client_key);
-      if(!k||incomingKeys.has(k))continue;
-      const {error:dErr}=await supabase.from("golfrecon_missions").delete().eq("id",ex.id).eq("platoon_id",platoonId);
-      if(dErr)throw dErr;
-    }
-  }
+  // A snapshot may predate another device's additions. Only deleteMission may
+  // remove a Mission. Omission is never an instruction to delete.
 }
 
 async function deleteMission(supabase:any,user:any,clientKey:any){
@@ -919,10 +909,18 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
       if(!seed?.fingerprint||!seed.member_id){skipped++;continue}
       const member=byKey.get(String(seed.member_id));
       if(!member?.user_id){skipped++;continue}
-      const gross=Number.isFinite(Number(seed.gross))?Math.trunc(Number(seed.gross)):null;
-      const net=Number.isFinite(Number(seed.net))?Math.trunc(Number(seed.net)):null;
+      const total=(v:any)=>text(v)&&Number.isFinite(Number(v))?Math.trunc(Number(v)):null;
+      const gross=total(seed.gross);
+      const net=total(seed.net);
       const holeRows=Array.isArray(seed.holes)?seed.holes:[];
-      const hasHoleScores=holeRows.some((h:any)=>Number.isFinite(Number(h?.score)));
+      // Numbered rows may be sparse or out of order. Never reuse one by position.
+      const holes=18;
+      const numbered=holeRows.some((h:any)=>!!text(h?.hole));
+      const seedScores=Array.from({length:holes},(_,i)=>{
+        const h=numbered?holeRows.find((x:any)=>Number(x?.hole)===i+1):holeRows[i];
+        return total(h?.score);
+      });
+      const hasHoleScores=roundHasAnyHoleScores(seedScores);
       if(gross==null&&net==null&&!hasHoleScores){skipped++;continue}
       if(gross!=null&&gross>=120&&!hasHoleScores){skipped++;continue}
       const sourceKey=`mission:${seed.fingerprint}`;
@@ -934,24 +932,20 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         if(exErr)throw exErr;
         const course=await ensureMissionCourse(supabase,seed,mission);
         if(existing){
-          const {data:row}=await supabase.from("golfiq_rounds").select("id,scores,holes,course_id").eq("id",existing.id).maybeSingle();
-          const priorScores=Array.isArray(row?.scores)?row.scores:[];
-          const nextScores=Array.from({length:18},(_,i)=>{
-            const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
-            const incoming=h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
-            return priorScores[i]!=null&&priorScores[i]!==""?priorScores[i]:incoming;
-          });
-          await supabase.from("golfiq_rounds").update({holes:18,scores:nextScores,course_id:course.id,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
+          const {data:row,error:readErr}=await supabase.from("golfiq_rounds").select("id,scores,holes,course_id").eq("id",existing.id).maybeSingle();
+          if(readErr)throw readErr;
+          if(!row)throw new Error("Linked round disappeared before update");
+          if(row.course_id && row.course_id!==course.id)throw new Error("Linked round course conflict");
+          const priorScores=Array.isArray(row.scores)?row.scores:[];
+          const nextScores=seedScores.map((v,i)=>text(priorScores[i])?priorScores[i]:v);
+          const {data:updated,error:writeErr}=await supabase.from("golfiq_rounds")
+            .update({holes,scores:nextScores,course_id:course.id,updated_at:new Date().toISOString()})
+            .eq("id",existing.id).eq("user_id",member.user_id).select("id").maybeSingle();
+          if(writeErr)throw writeErr;
+          if(!updated)throw new Error("Linked round was not updated");
           saved++;
           continue;
         }
-        // Hole scores are optional detail. The personal round length is the course length.
-        const holes=18;
-        const seedScores=Array.from({length:holes},(_,i)=>{
-          const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
-          return h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
-        });
-
         // Round-first path: reuse an existing personal round on the same day/score.
         let priorQ=supabase.from("golfiq_rounds")
           .select("id,source_key,course_id,gross,net,scores,import_id,holes,source")
@@ -964,9 +958,11 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
         const {data:priors,error:priorErr}=await priorQ;
         if(priorErr)throw priorErr;
         const priorList=Array.isArray(priors)?priors:[];
-        const prior=priorList.find((row:any)=>String(row.course_id||"")===String(course.id))
-          || priorList.find((row:any)=>roundHasAnyHoleScores(row.scores))
-          || (priorList.length===1?priorList[0]:null);
+        const candidates=priorList.filter((row:any)=>String(row.course_id||"")===String(course.id));
+        if(priorList.length && (candidates.length!==1 || priorList.length>=12 || (gross==null&&net==null))){
+          throw new Error("Cannot safely link personal round. Review course and score.");
+        }
+        const prior=candidates[0];
 
         if(prior?.id){
           const patch:any={
@@ -1044,11 +1040,7 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
           parsed,
           raw_meta:{mission_fingerprint:seed.fingerprint,limited:!!seed.limited||!hasHoleScores}
         }).select("id").single();
-        if(impErr){
-          // Likely duplicate race — treat as already seeded.
-          skipped++;
-          continue;
-        }
+        if(impErr)throw impErr;
         const roundValues={
           user_id:member.user_id,
           source_key:sourceKey,
