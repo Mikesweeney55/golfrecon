@@ -612,21 +612,19 @@ async function openImport(){
           else already.results=savedRows;
           if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,already);
           if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(already,p);
-          let createdCount=0,linkedCount=0;
-          if(typeof window.grClaimAndPersistMissionRounds==='function'){
-            const claim=await window.grClaimAndPersistMissionRounds(p,{missionId:already.id});
-            createdCount=Number(claim?.created?.length||0)||0;
-            linkedCount=Number(claim?.linked||0)||0;
-          }
           const createBtn=out.querySelector('#grPastCreate');createBtn.disabled=true;createBtn.textContent='Saving…';
           try{
-            await Promise.resolve(window.savePlatoonLocal(p));
+            const ack=await window.savePlatoonLocal(p);
+          if(ack?.error||(!ack?.revision&&!ack?.local))throw new Error(ack?.error||'Save unconfirmed.');
+          if(ack.local||ack.partial){
+            close();
+            return alert(ack.local?'Preview saved on this device only.':'Mission saved. '+ack.partial+' personal round updates need review.');
+          }
             if(session!==pastImportSession)return;
             close();
             setTimeout(()=>{if(typeof window.render==='function')window.render();else location.reload()},50);
             const bits=[`Updated existing Mission: ${already.title||title}`];
-            if(createdCount)bits.push(`Added ${createdCount} personal round${createdCount===1?'':'s'} from your totals.`);
-            else if(linkedCount)bits.push(`Linked your existing personal round to this Mission.`);
+
             alert(bits.join('\n'));
           }catch(e){
             if(session!==pastImportSession)return;
@@ -658,31 +656,25 @@ async function openImport(){
         // Seeds from totals (and hole detail when present) → personal Rounds for the signed-in member.
         // Scope the claim to THIS mission only — claiming the whole Platoon made the alert say "36 rounds".
         if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(mission,p);
-        let createdCount=0,linkedCount=0;
-        if(typeof window.grClaimAndPersistMissionRounds==='function'){
-          const claim=await window.grClaimAndPersistMissionRounds(p,{missionId:mission.id});
-          createdCount=Number(claim?.created?.length||0)||0;
-          linkedCount=Number(claim?.linked||0)||0;
-        }else if(typeof window.grClaimMissionScorecardsIntoPersonalDb==='function'){
-          const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{missionId:mission.id});
-          createdCount=Number(claim?.created?.length||0)||0;
-          linkedCount=Number(claim?.linked||0)||0;
-        }
         const createBtn=out.querySelector('#grPastCreate');createBtn.disabled=true;createBtn.textContent='Saving…';
         try{
-          await Promise.resolve(window.savePlatoonLocal(p));
+          const ack=await window.savePlatoonLocal(p);
+          if(ack?.error||(!ack?.revision&&!ack?.local))throw new Error(ack?.error||'Save unconfirmed.');
+          if(ack.local||ack.partial){
+            close();
+            return alert(ack.local?'Preview saved on this device only.':'Mission saved. '+ack.partial+' personal round updates need review.');
+          }
           if(session!==pastImportSession)return;
           close();
           setTimeout(()=>{if(typeof window.render==='function')window.render();else location.reload()},50);
           const holePlayers=(mission.results||[]).filter(r=>Array.isArray(r.holes)&&r.holes.length).length;
           const bits=[`Created completed Mission: ${title}`];
           if(holePlayers)bits.push(`Hole-by-hole saved for ${holePlayers} player${holePlayers===1?'':'s'}.`);
-          if(createdCount)bits.push(`Added ${createdCount} personal round${createdCount===1?'':'s'} from your totals (you can fill hole details later).`);
-          else if(linkedCount)bits.push(`Linked your existing personal round to this Mission.`);
+
           alert(bits.join('\n'));
         }catch(e){
           if(session!==pastImportSession)return;
-          p.missions=p.missions.filter(x=>x.id!==mission.id);
+
           createBtn.disabled=false;createBtn.textContent='Create Completed Mission';
           alert(e?.message||String(e));
         }
