@@ -22,7 +22,7 @@ function database({prior,fail=false,existing=true}={}){
   const tables={
     golfrecon_platoon_members:[{id:'p',user_id:'u',platoon_id:'group',status:'active'}],
     golfrecon_missions:[{id:'1',platoon_id:'group',client_key:'first'},{id:'2',platoon_id:'group',client_key:'later'}],
-    golfrecon_mission_participants:[],golfiq_rounds:prior?[prior]:[]
+    golfrecon_mission_participants:[],golfiq_round_imports:[],golfiq_rounds:prior?[prior]:[]
   };
   return {writes,from(table){
     assert.ok(table in tables,table);
@@ -42,6 +42,9 @@ function database({prior,fail=false,existing=true}={}){
         this.data=fail?null:[{id:'r'}];
         return this;
       },
+      insert(values){writes.push({table,values,where:{}});return this},
+      single(){return {data:{id:'import'}}},
+      upsert(values){writes.push({table,values,where:{}});return {}},
       delete(){this.update(null);this.op.delete=true;return this}
     };
   }};
@@ -159,4 +162,15 @@ test('a changed legacy upload with a fresh ID requires review before mutating st
   }
   assert.equal(p.missions.length,1);
   assert.equal(p.missions[0].results[0].gross,82);
+});
+
+test('a different Mission with identical totals keeps its personal round',async()=>{
+  const {writes,result}=await seed({existing:false,prior:{...prior,course_id:'blue',source_key:'mission:first'}});
+  assert.equal(result.saved,1);
+  assert.equal(result.linked,0);
+  assert.ok(!writes.some(w=>w.where.id==='old'));
+  const row=writes.find(w=>w.table==='golfiq_rounds').values;
+  assert.equal(row.source_key,'mission:test');
+  assert.equal(row.scores[0],null);
+  assert.equal(row.scores[9],5);
 });
