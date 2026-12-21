@@ -147,11 +147,7 @@ function dedupeOfficialResults(rows,p=null){
   return [...map.values()];
 }
 
-/**
- * Outing identity — one physical golf outing = one Mission.
- * Key = played_on date + canonical official-results fingerprint.
- * Persisted as [[GR_OUTING:…]] in notes so bootstrap round-trips without a new column.
- */
+// Compatibility fingerprint for untagged historical records only.
 function computeOutingKey(date,results){
   const fp=resultsFingerprint(results||[]);
   if(!date||!fp)return '';
@@ -164,9 +160,19 @@ function outingKeyOf(m){
   if(tagged?.[1])return tagged[1];
   return computeOutingKey(m.date,m.results||[]);
 }
+function scopeOf(m){
+  return JSON.stringify([m.date,String(m.courseId||m.locationName||'').trim().toLowerCase(),
+    String(m.teeTime||'').slice(0,5),warIdFromNotes(m.notes)]);
+}
+function groupKey(m){
+  const key=outingKeyOf(m);
+  if(!key||key.startsWith('v2:'))return key;
+  return JSON.stringify([scopeOf(m),key]);
+}
+function newOutingKey(id){return 'v2:'+encodeURIComponent(String(id))}
 function stampOutingKey(m){
   if(!m||m.type==='war')return m;
-  const key=computeOutingKey(m.date,m.results||[])||outingKeyOf(m);
+  const key=outingKeyOf(m);
   if(!key)return m;
   m.outing_key=key;
   m.notes=writeTag(String(m.notes||''),'GR_OUTING',key);
@@ -245,7 +251,7 @@ function normalizePlatoonMissions(p){
     if(m.results.length!==beforeCount)repairedRows+=Math.max(0,beforeCount-m.results.length);
     stampOutingKey(m);
     syncLeaguePointsNotes(m);
-    const key=outingKeyOf(m);
+    const key=groupKey(m);
     if(!key){
       missionNotes.push({id:m.id,title:m.title,date:m.date,cup:countsForLeaguePoints(m),role:'keeper',note:'no-outing-key'});
       continue;
@@ -288,7 +294,7 @@ function uniqueCupMissions(p){
   const seen=new Set();
   const out=[];
   for(const m of complete){
-    const key=outingKeyOf(m)||computeOutingKey(m.date,dedupeOfficialResults(m.results||[],p));
+    const key=groupKey(m);
     if(key){
       if(seen.has(key))continue;
       seen.add(key);
@@ -400,6 +406,8 @@ function countsForLeaguePoints(m){
 function upsertMission(p,mission){
   if(!p||!mission?.id)return {ok:false,error:'Mission payload missing.'};
   p.missions=Array.isArray(p.missions)?p.missions:[];
+  const previous=p.missions.find(m=>String(m.id)===String(mission.id));
+  if(previous&&outingKeyOf(previous))mission.outing_key=outingKeyOf(previous);
   hydrateMissionControlFields(mission);
   if(mission.status==='completed'&&Array.isArray(mission.results)&&mission.results.length){
     mission.results=dedupeOfficialResults(mission.results,p);
@@ -407,9 +415,15 @@ function upsertMission(p,mission){
   }
   syncLeaguePointsNotes(mission);
   // Same outing_key → update the keeper instead of inserting a twin.
-  const outing=outingKeyOf(mission);
+  const outing=groupKey(mission);
+  if(!previous && outing && !outing.startsWith('v2:') && mission.status==='completed'){
+    const possible=p.missions.filter(m=>m.type!=='war'&&m.status==='completed'&&scopeOf(m)===scopeOf(mission));
+    if(possible.length && (possible.length!==1 || groupKey(possible[0])!==outing)){
+      return {ok:false,needsReview:true,error:'Select the existing Mission or confirm a separate outing.'};
+    }
+  }
   if(outing){
-    const twinIdx=p.missions.findIndex(m=>m&&String(m.id)!==String(mission.id)&&outingKeyOf(m)===outing);
+    const twinIdx=p.missions.findIndex(m=>m&&String(m.id)!==String(mission.id)&&groupKey(m)===outing);
     if(twinIdx>=0){
       const keeper=p.missions[twinIdx];
       mergeMissionTwinIntoKeeper(keeper,mission);
@@ -466,6 +480,9 @@ function setOfficialResults(mission,rows,{markCompleted=true,platoon=null}={}){
     return row;
   });
   mission.results=dedupeOfficialResults(normalized,platoon);
+  if(!mission.outing_key && !prev.length && mission.id && !String(mission.notes||'').includes('[[GR_OUTING:')){
+    mission.outing_key=newOutingKey(mission.id);
+  }
   if(markCompleted)mission.status='completed';
   stampOutingKey(mission);
   syncLeaguePointsNotes(mission);
@@ -757,6 +774,7 @@ function buildCompletedMissionFromImport(input){
   };
   const story=String(input?.recap_note||input?.notes||'').trim();
   if(story)mission.recap_note=story;
+  mission.outing_key=newOutingKey(mission.id);
   stampOutingKey(mission);
   syncLeaguePointsNotes(mission);
   return {ok:true,mission};
