@@ -1,0 +1,113 @@
+// Node 24+. Offline. Load production functions without starting Deno or connecting to Supabase.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import vm from 'node:vm';
+const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const src=read('supabase/functions/platoon-import/index.ts');
+function section(start,end){
+  const i=src.indexOf(start), j=src.indexOf(end,i+1);
+  assert.ok(i>=0 && j>i,'Check function boundaries after refactoring');
+  return src.slice(i,j);
+}
+const code=section('async function upsertMissions','async function deleteMission')+
+  section('function mergeMissingRoundArray','function mergeBlogPhotoBytes');
+const api=vm.runInNewContext(stripTypeScriptTypes(code)+'\n;({upsertMissions,seedLinkedPersonalRounds})',{
+  text:v=>String(v??'').trim(),keyFor:(v,d)=>v||d,crypto,
+  ensureMissionCourse:async()=>({id:'blue'})
+});
+function database({prior,fail=false,existing=true}={}){
+  const writes=[];
+  const tables={
+    golfrecon_platoon_members:[{id:'p',user_id:'u',platoon_id:'group',status:'active'}],
+    golfrecon_missions:[{id:'1',platoon_id:'group',client_key:'first'},{id:'2',platoon_id:'group',client_key:'later'}],
+    golfrecon_mission_participants:[],golfiq_rounds:prior?[prior]:[]
+  };
+  return {writes,from(table){
+    assert.ok(table in tables,table);
+    return {
+      data:tables[table],select(){return this},eq(k,v){
+        if(this.op)this.op.where[k]=v;
+        else this.data=this.data.filter(row=>row[k]===v);
+        return this;
+      },
+      neq(k,v){this.data=this.data.filter(row=>row[k]!==v);return this},
+      limit(){return this},
+      maybeSingle(){return {data:existing?{id:'r',scores:[]}:null}},
+      update(values){
+        this.op={table,values,where:{}};
+        writes.push(this.op);
+        if(fail)this.error=new Error('simulated write failure');
+        this.data=fail?null:[{id:'r'}];
+        return this;
+      },
+      delete(){this.update(null);this.op.delete=true;return this}
+    };
+  }};
+}
+async function seed(options={},holes=[{hole:10,score:5}]){
+  const db=database(options);
+  const scorecard_seed={member_id:'p',fingerprint:'test',gross:82,holes};
+  const result=await api.seedLinkedPersonalRounds(db,'group',{missions:[
+    {date:'2026-06-01',results:[{scorecard_seed}]}
+  ]});
+  return {result,writes:db.writes};
+}
+test('saving an older device snapshot must preserve a later Mission',async()=>{
+  const db=database();
+  await api.upsertMissions(db,{id:'u'},'group',{missions:[{id:'first'}]},true);
+  assert.ok(db.writes.some(w=>w.where.id==='1'));
+  assert.ok(!db.writes.some(w=>w.delete && w.where.id==='2'));
+});
+test('a sparse back nine must never populate the front nine',async()=>{
+  const {writes}=await seed();
+  const scores=writes[0].values.scores;
+  assert.equal(scores[9],5);
+  assert.equal(scores.filter(s=>s!=null).length,1);
+});
+test('failed personal update cannot count as saved',async()=>{
+  const {result}=await seed({fail:true});
+  assert.equal(result.saved,0);
+  assert.match(result.errors.join(),/simulated write failure/);
+});
+const prior={id:'old',user_id:'u',played_on:'2026-06-01',gross:82,course_id:'green',scores:[4]};
+test('same score at a different course must not reassign the prior round',async()=>{
+  const {writes}=await seed({existing:false,prior});
+  assert.ok(!writes.some(w=>w.where.id==='old'));
+});
+test('same course link preserves previous detail and respects hole numbers',async()=>{
+  const {writes,result}=await seed({existing:false,prior:{...prior,course_id:'blue'}},[{hole:10,score:5},{hole:11,score:6}]);
+  assert.equal(result.linked,1);
+  const scores=writes[0].values.scores;
+  assert.equal(scores[0],4);
+  assert.equal(scores[9],5);
+  assert.equal(scores[10],6);
+  assert.equal(scores.filter(s=>s!=null).length,3);
+});
+const document={getElementById:()=>null,createElement:()=>({}),head:{appendChild(){}},body:{appendChild(){}}};
+const w={document},ctx=vm.createContext({window:w,document,console});
+for(const f of ['platoon-recap-shared.js','platoon-mission-core.js'])vm.runInContext(read(f),ctx);
+function replay(change){
+  const p={id:'group',members:[{id:'p',name:'Player One',aliases:[]}],missions:[]};
+  const m={id:'first',date:'2026-06-01',courseId:'blue',locationName:'Blue',teeTime:'08:00',
+    type:'battle',status:'completed',league_points:true,
+    results:[{player_name:'Player One',gross:82,net:74,finish_position:1,raw_points:16}]};
+  w.grUpsertMission(p,structuredClone(m));
+  change(m);
+  w.grUpsertMission(p,m);
+  return {p,cup:w.grMyTimePointsStandings(p)};
+}
+test('same ID correction counts once',()=>{
+  const {cup}=replay(m=>m.results[0].gross++);
+  assert.equal(cup.rows[0].totalPoints,16);
+});
+test('correction under a fresh ID must not silently double points',()=>{
+  const {cup}=replay(m=>{m.id='fresh';m.results[0].gross++});
+  assert.equal(cup.rows[0].totalPoints,16);
+});
+test('different courses and tee times with identical results remain separate',()=>{
+  const {p,cup}=replay(m=>Object.assign(m,{id:'second',courseId:'green',locationName:'Green',teeTime:'14:00'}));
+  assert.equal(p.missions.length,2);
+  assert.equal(cup.cupRounds,2);
+});
