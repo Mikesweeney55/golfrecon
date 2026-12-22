@@ -933,6 +933,8 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
   const errors:string[]=[];
   for(const mission of (Array.isArray(snapshot?.missions)?snapshot.missions:[])){
     if(mission?.type==="war"||(mission?.status&&mission.status!=="completed"))continue;
+    // Older browsers can still send scorecard seeds for this aggregate plaque.
+    if(mission?.id==="mission-2026-mytime-masters"||String(mission?.notes||"").includes("[[GR_SEED:mytime-masters-2026:"))continue;
     for(const r of (Array.isArray(mission?.results)?mission.results:[])){
       const seed=r?.scorecard_seed;
       if(!seed?.fingerprint||!seed.member_id){skipped++;continue}

@@ -99,7 +99,13 @@ def controls(page, parsed, rows):
                 return route.fulfill(status=503, json={'error':'fixture outage'}, headers=headers)
         route.fallback()
     page.route(API + '/functions/v1/*', intercept)
-    page.on('dialog', lambda d: (alerts.append(d.message), d.dismiss()))
+    def respond(d):
+        alerts.append(d.message)
+        if d.type == 'prompt' and len(alerts) == 3:
+            d.accept('1')
+        else:
+            d.dismiss()
+    page.on('dialog', respond)
     image = dict(name='card.png', mimeType='image/png', buffer=page.locator('#importBtn').screenshot())
     def review():
         page.click('#importBtn')
@@ -123,14 +129,16 @@ def controls(page, parsed, rows):
     assert saved['scores'] == [4]*18
     print('PASS upload, cancel, failure and retry', width)
     review()
-    enabled = page.is_enabled('#saveImport')
-    if enabled:
-        page.click('#saveImport')
-        assert alerts[-1].startswith('Add to which round')
-        assert rows() == [saved]
-    else:
-        print('DEFECT second save disabled', width)
-    page.click('#closeImport')
+    assert page.is_enabled('#saveImport'), 'second save disabled'
+    page.click('#saveImport')
+    assert alerts[-1].startswith('Add to which round')
+    assert rows() == [saved]
+    page.click('#saveImport')
+    page.wait_for_selector('#importDialog', state='hidden')
+    saved_again, = rows()
+    assert saved_again['id'] == saved['id'] and saved_again['import_id'] == saved['import_id']
+    saved = saved_again
+    print('PASS second import, same-day cancel and confirmed merge', width)
     page.click('[data-view="rounds"]')
     page.click('[data-round-action]')
     page.fill('#editNet', '69')
@@ -147,7 +155,7 @@ def controls(page, parsed, rows):
     page.click('[data-round-action]')
     assert page.input_value('#editNet') == '70'
     print('PASS score correction after reload', width)
-    assert enabled, 'second save disabled'
+
 
 
 def case(browser, admin, html, n, first):

@@ -180,3 +180,27 @@ test('a different Mission with identical totals keeps its personal round',async(
   assert.equal(row.scores[0],null);
   assert.equal(row.scores[9],5);
 });
+
+test('archived Masters plaque keeps Cup points without generating a course or personal Round',async()=>{
+  const window={};
+  for(const file of ['platoon-mission-core.js','mytime-masters-2026-seed.js'])
+    vm.runInNewContext(read(file),{window,crypto});
+  const group={name:'My Time',members:[{id:'p',name:'Mike Sweeney'}],missions:[]};
+  window.grEnsureMyTimeMasters2026(group);
+  const event=group.missions.find(m=>m.id===window.grMyTimeMasters2026Id);
+  const row=event.results.find(r=>r.hole_detail_canonical_id==='p');
+  assert.equal(row.raw_points,18);
+  const stale={member_id:'p',fingerprint:'old',date:event.date,net:row.net,course_name:event.locationName};
+  const db=database({existing:false});
+  row.scorecard_seed=stale;
+  await api.seedLinkedPersonalRounds(db,'group',group);
+  assert.equal(db.writes.length,0,'old browser payload must not create a personal record');
+  window.grEnsurePlatoonScorecardSeeds(group);
+  assert.equal(row.scorecard_seed,undefined);
+  assert.equal(row.raw_points,18);
+  assert.equal(event.photos.length,1);
+  const real={id:'real-play',type:'battle',status:'completed',date:event.date,locationName:'Real course',
+    results:[{hole_detail_canonical_id:'p',net:70}]};
+  window.grAttachScorecardSeeds(real,group);
+  assert.equal(real.results[0].scorecard_seed.course_name,'Real course');
+});

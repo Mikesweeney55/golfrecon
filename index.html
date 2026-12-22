@@ -6633,7 +6633,17 @@ document.getElementById('saveImport').onclick=async()=>{
       try{if(typeof saveDbCache==='function')saveDbCache()}catch{}
       render();
     }
-    setTimeout(()=>{try{dlg.close()}catch{}},200);
+    setTimeout(()=>{
+      btn.disabled=false;
+      btn.textContent='Save Round';
+      if(pendingImport && (pendingImport.round||pendingImport)===r){
+        pendingImport=null;
+        fileInput.value='';
+        fileList.textContent='';
+        document.getElementById('importNote').value='';
+        dlg.close();
+      }
+    },200);
   }catch(e){
     alert(e.message);
     btn.disabled=false;btn.textContent='Save Round';
@@ -6717,7 +6727,7 @@ initializeAuth();
 
 </script>
   <script src="platoon-recap-shared.js?v=253"></script>
-  <script src="platoon-mission-core.js?v=301"></script>
+  <script src="platoon-mission-core.js?v=302"></script>
   <script src="platoon-hq-records.js?v=245"></script>
   <script src="platoons-v15-real.js?v=301"></script>
   <script src="mytime-masters-2026-seed.js?v=1"></script>

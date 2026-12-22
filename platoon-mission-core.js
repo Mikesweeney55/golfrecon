@@ -626,6 +626,11 @@ function repairDoubledMissionTotals(mission,{fixFormat=true}={}){
  */
 function attachScorecardSeeds(mission,p){
   if(!mission||!Array.isArray(mission.results))return mission;
+  // This legacy battle records a four-round plaque, with no individual scorecards.
+  if(mission.id==='mission-2026-mytime-masters'||String(mission.notes||'').includes('[[GR_SEED:mytime-masters-2026:')){
+    for(const row of mission.results)if(row?.scorecard_seed)delete row.scorecard_seed;
+    return mission;
+  }
   if(mission.type==='war'||mission.status==='cancelled')return mission;
   for(const r of mission.results){
     const member=r.hole_detail_canonical_id
