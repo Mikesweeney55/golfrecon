@@ -114,3 +114,14 @@ The browser drives login and reload, then uses application request functions and
 - Five offline and two signed-in 12-hole failures remain deferred. Both CI jobs still report failure.
 
 No production deployment or historical cleanup. Review existing course and Round references in an isolated copy before proposing repairs. Verify provider backup recovery before release. The new guards prevent future writes through the tested paths once deployed. They leave earlier records in place.
+
+## Review 7 · Phase 5 read-only reconciliation · December 21, 2026 ET
+
+The [candidate report](phase5-read-only.sql) targets the production schema before archive support. Run privately and retain result IDs outside source control. This review used SELECT queries only. No player records were modified.
+
+- **Aggregate plaque.** A championship summary produced an empty individual scorecard. Verify the historic seed, source, import and absence of hole data together. Preserve the Mission, plaque, Cup points and source history. Rehearse excluding the false personal record and its unused course listing after verifying the prevention fix.
+- **Repeated dates.** Two likely duplicate pairs have equal totals and only one detailed card each. Resolve course aliases and tee conflicts individually. A third date contains distinct courses and one empty card. Do not combine those outings. Confirm the empty card's event scope separately.
+- **Additional sources.** Six unlinked receipts each matched an already linked Mission Round on golfer, date, gross, net and all 18 hole scores. Preserve both receipts and their putting details. Rehearse a secondary association without replacing the existing import ID or creating another Round.
+- **Integrity.** No dangling Round import or course references, repeated per-user source keys, invalid participant references or broken tagged War parents were found. Legacy Mission source keys remain important because the dedicated Round link table was empty.
+
+Before any repair, verify backup restoration in isolation, compare IDs and counts before and after, retain ambiguous cases, check personal statistics and unchanged standings, and replay imports to test idempotence. A production change still needs separate authorization.
