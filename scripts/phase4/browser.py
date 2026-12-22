@@ -133,7 +133,16 @@ def case(browser, admin, html, n, first):
         return call(b, 'save', parsed=parsed, round_request_id=str(uuid.uuid4()))
 
     if first == 'personal':
-        save()
+        if n == 18:
+            # Simulate losing a successful response and resending from a second device.
+            request = dict(parsed=parsed, round_request_id=str(uuid.uuid4()))
+            created = call(b, 'save', **request)
+            retry = call(a, 'save', **request)
+            assert created['round_id'] == retry['round_id'] == one()['id']
+            assert created['id'] == retry['id'] == one()['import_id']
+            print('PASS 18 cross-device retry retained both IDs')
+        else:
+            save()
         initial = one()
         mission()
     else:
@@ -156,6 +165,16 @@ def case(browser, admin, html, n, first):
     restored = one()
     assert restored['id'] == current['id'] and not restored['archived_at']
     assert restored['import_id'] == current['import_id'] and restored['putts'] == [2]*n
+    if n == 18:
+        for page in (a, b):
+            page.reload()
+            page.wait_for_selector('#appShell', state='visible')
+            page.wait_for_function("!platoonSyncBusy && document.querySelector('#syncPill').classList.contains('ok')")
+            fresh = call(page, 'bootstrap')['platoon']
+            assert fresh['serverId'] == group and len(fresh['missions']) == 1
+            assert fresh['missions'][0]['id'] == 'outing'
+            assert one() == restored
+        print('PASS 18 desktop and mobile reload after restore', first)
     assert not ea + eb, ea + eb
 
 
