@@ -175,6 +175,34 @@ def case(browser, admin, html, n, first):
             assert fresh['missions'][0]['id'] == 'outing'
             assert one() == restored
         print('PASS 18 desktop and mobile reload after restore', first)
+    if first == 'mission' and n == 18:
+        # The existing standalone outing must never contribute to this War.
+        state = call(a, 'bootstrap')['platoon']
+        war = dict(id='cup', title='Fixture Cup', type='war', status='planned',
+                   date=day, format='Points', participants=[], results=[])
+        points = dict(id='cup-day', date=day, title='Fixture Day', type='battle',
+                      locationName=name, courseId=course, notes='[[GR_WAR:cup]]',
+                      status='completed', participants=[], format='Net stroke play',
+                      results=[dict(player_name='Guest Alpha', gross=82, net=70, raw_points=4, finish_position=1),
+                               dict(player_name='Guest Beta', gross=80, net=71, raw_points=2, finish_position=2)])
+        state['missions'].extend([war, points])
+        for expected in (4, 1):
+            card = next(m for m in state['missions'] if m['id'] == 'cup-day')
+            card['results'][0]['raw_points'] = expected
+            written = call(a, 'save_state', snapshot=state)
+            assert not written['personalRounds']['errors']
+            b.reload()
+            b.wait_for_selector('#appShell', state='visible')
+            b.wait_for_function("!platoonSyncBusy && document.querySelector('#syncPill').classList.contains('ok')")
+            state = call(b, 'bootstrap')['platoon']
+            assert len(state['missions']) == 3
+            board = b.evaluate("p => window.grWarStandings(p, p.missions.find(m => m.id === 'cup'))", state)
+            assert board['completed'] == 1 and len(board['rows']) == 2
+            assert [r['points'] for r in board['rows']] == sorted([expected, 2], reverse=True)
+            totals = {r['name']: (r['net'], r['gross'], r['points']) for r in board['rows']}
+            assert totals == {'Guest Alpha': (70, 82, expected), 'Guest Beta': (71, 80, 2)}, totals
+            assert one()['id'] == restored['id']
+            print('PASS 18 War totals and ranking after mobile reload, Alpha points', expected)
     assert not ea + eb, ea + eb
 
 
