@@ -103,3 +103,14 @@ Documentation-only checkpoint. No tests rerun, migrations executed, or productio
 ### Remaining verification
 
 The browser drives login and reload, then uses application request functions and the standings calculator. Still exercise the actual score entry, file upload, cancel, retry and leaderboard controls on both layouts. Check historical links against an authorized isolated dataset and verify full backup recovery before release. Production stays on hold.
+
+## Review 6 · December 21, 2026 · Browser controls and historical scoring
+
+[Before the fixes](https://github.com/Mikesweeney55/golfrecon/actions/runs/50963050007) the second Save Round button remained disabled at both viewport widths. [After the fixes](https://github.com/Mikesweeney55/golfrecon/actions/runs/50963423743) commit 320e44e passed the following checks.
+
+- Signed-in Chromium at 390 and 1440 pixels exercised screenshot selection, review, back, cancel, simulated 503 and retry, a second import, same-day prompt cancellation, confirmed merge and net score editing with reload. Both IDs survived the merge. The fixture supplied parser responses. Image recognition accuracy and physical iOS devices remain unverified.
+- The visible War table ranked the expected leader before and after a points correction. The test used application requests to set up the Mission and change points, then opened Platoons through the UI.
+- All 12 local Node regression suites passed. A synthetic regression reproduced a personal write from an old 2026 Masters plaque payload before the fix. Browser hydration now removes derived scorecard seeds for that aggregate and the server skips it. The plaque, Cup points and a legitimate net-only round are preserved.
+- Five offline and two signed-in 12-hole failures remain deferred. Both CI jobs still report failure.
+
+No production deployment or historical cleanup. Review existing course and Round references in an isolated copy before proposing repairs. Verify provider backup recovery before release. The new guards prevent future writes through the tested paths once deployed. They leave earlier records in place.
