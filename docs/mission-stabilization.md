@@ -86,3 +86,20 @@ Owner approved deferring 12-hole Mission support while continuing Phase 4 with 1
 - [ ] Verify isolated backend and browser workflows; obtain verified backup/restore before release.
 
 Documentation-only checkpoint. No tests rerun, migrations executed, or production changes authorized. Hold production. Campaign implementation remains separate.
+
+## Review 5 · Phase 4 automated checks · December 21, 2026
+
+[Run 50956678893](https://github.com/Mikesweeney55/golfrecon/actions/runs/50956678893) tested 0158a47 on GitHub-hosted runners. The signed-in job used disposable local Supabase, both Edge Functions and synthetic accounts. Cleanup succeeded. Only test and documentation files changed.
+
+| Check | Result |
+| --- | --- |
+| Synthetic migrations and dump/restore | Passed. Four tables compared in a second database. Provider recovery and storage remain unverified. |
+| Offline regression and navigation | Passed, including 90 Mission phase checks and mobile and desktop navigation. |
+| Blue 18-hole import contracts | 6 of 6 passed, including partial scorecard positions. |
+| Signed-in 18-hole entry | Both orders passed. Retry from a second browser retained Round and import IDs. Duplicate, stale snapshot and conflicting hole changes were rejected. Archive, restore, putting details and reload passed at 390 and 1440 pixels. |
+| War standings | After mobile reload the points leader changed when 4 points became 1 against 2. Gross and net totals stayed intact. The unrelated Mission was excluded and the single personal Round retained its ID. |
+| Green 12-hole cases | Deferred. Five offline failures plus two signed-in failures keep the workflow red. Personal-first linking was refused and Mission-first produced an 18-hole course and count. |
+
+### Remaining verification
+
+The browser drives login and reload, then uses application request functions and the standings calculator. Still exercise the actual score entry, file upload, cancel, retry and leaderboard controls on both layouts. Check historical links against an authorized isolated dataset and verify full backup recovery before release. Production stays on hold.
