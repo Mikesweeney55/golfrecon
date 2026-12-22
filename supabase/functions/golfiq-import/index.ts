@@ -451,7 +451,30 @@ function coreRomanTee(v) {
     "VI"
   ].includes(s) ? s : null;
 }
+function resultsOnly(m){
+  if(!m)return false;
+  return m.results_only===true||m.result_scope==='results_only'||m.type==='war'||
+    m.id==='mission-2026-mytime-masters'||m.mission_id==='mission-2026-mytime-masters'||
+    /\[\[GR_(?:RESULTS_ONLY\]\]|SEED:mytime-masters-2026:)/i.test(m.notes||m.rules_notes||'')||
+    /\b(?:multi|[2-9]|\d{2,})[ -]rounds?\s+(?:results|totals|aggregate|standings)\b/i.test(m.format||'');
+}
+function puttingRows(rows){
+  return rows.filter(h=>h.first_putt_distance_ft!=null&&h.putts!=null).map(h=>{
+    if(h.hole==null)throw Error('Number each hole before saving putting data.');
+    return {hole:Number(h.hole),distance:Number(h.first_putt_distance_ft),putts:Number(h.putts),sg:Number(h.putting_sg??0)};
+  });
+}
+function validateIndividual(r,creating=false){
+  if(resultsOnly(r))throw Error('Tournament totals belong in standings only.');
+  const rows=r.holes_detail||[];
+  if(rows.some(h=>h.hole!=null)&&(new Set(rows.map(h=>Number(h.hole))).size!==rows.length||
+    rows.some(h=>!Number.isInteger(Number(h.hole))||Number(h.hole)<1||Number(h.hole)>18)))
+    throw Error('Review repeated or invalid hole numbers.');
+  if(creating&&!rows.some(h=>Number(h.score)>0)&&r.result_scope!=='single')
+    throw Error('Confirm a single round before saving totals.');
+}
 async function ensureCoreCourse(supabase, r) {
+  validateIndividual(r);
   const explicitId = String(r.course_id || "").trim();
   const missionImportEarly = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
   if (explicitId) {
@@ -808,6 +831,7 @@ async function createPersonalRound(supabase, imp, userId, requestId, separate) {
   const parsed = imp?.parsed;
   const r = parsed?.round;
   if (!r) return;
+  validateIndividual(r,true);
   const c = await ensureCoreCourse(supabase, r);
   const hd = (r.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
   const missionImport = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
@@ -862,26 +886,10 @@ async function createPersonalRound(supabase, imp, userId, requestId, separate) {
     import_id: imp.id,
     updated_at: new Date().toISOString()
   };
-  const saved=await persistRound(supabase,null,roundValues,"personal",{...imp,course_id:c.id},separate);
+  const saved=await persistRound(supabase,null,roundValues,"personal",{
+    ...imp,course_id:c.id,putting_rows:puttingRows(hd)
+  },separate);
   imp.id=saved.import_id;
-  const putRows = hd.filter((h)=>h.first_putt_distance_ft != null && h.putts != null).map((h)=>({
-      user_id: userId,
-      source_key: `import:${imp.id}:putt:${h.hole}`,
-      round_date: r.date,
-      course_id: c.id,
-      hole: Number(h.hole),
-      distance: Number(h.first_putt_distance_ft),
-      putts: Number(h.putts),
-      sg: h.putting_sg == null ? 0 : Number(h.putting_sg),
-      import_id: imp.id,
-      updated_at: new Date().toISOString()
-    }));
-  if (putRows.length) {
-    const { error: putErr } = await supabase.from("golfiq_putting_details").upsert(putRows, {
-      onConflict: "source_key"
-    });
-    if (putErr) throw putErr;
-  }
   return saved;
 }
 function cleanImportedCourseName(v) {
@@ -1271,6 +1279,7 @@ ${transcript}`;
         }
       };
       const incomingRound=parsed.round;
+      validateIndividual(incomingRound);
       if(incomingRound.date&&incomingRound.date!==target.played_on)throw Error("Review the date before adding to this round.");
       if(incomingRound.course_id&&incomingRound.course_id!==target.course_id)throw Error("Review the course before adding to this round.");
       let mergedParsed=parsed;
@@ -1278,6 +1287,10 @@ ${transcript}`;
         const {data:imp,error}=await supabase.from("golfiq_round_imports").select("parsed")
           .eq("id",target.import_id).eq("user_id",user.id).single();
         if(error)throw error;
+        validateIndividual(imp.parsed?.round||{});
+        const tee=v=>String(v||'').trim().toLowerCase();
+        if(tee(imp.parsed?.round?.tees)&&tee(incomingRound.tees)&&tee(imp.parsed.round.tees)!==tee(incomingRound.tees))
+          throw Error('Review conflicting tees before adding scores.');
         mergedParsed=mergeBackfillParsed(imp.parsed,parsed);
       }
       let { data: c, error: cErr } = await supabase.from("golfiq_courses").select("*").eq("id", target.course_id).single();
@@ -1332,34 +1345,22 @@ ${transcript}`;
       countFilled(target.penalties, merged.penalties);
       if (!target.fairway_distribution && merged.fairway_distribution) filled++;
       if (!target.gir_distribution && merged.gir_distribution) filled++;
-      await persistRound(supabase,target,{
-        ...merged,user_id:user.id,scores:incoming("score"),
-        gross:intOrNull(incomingRound.gross_score),net:intOrNull(incomingRound.net_score)
-      },"backfill",{parsed:mergedParsed});
-      let putQuery=supabase.from("golfiq_putting_details").select("hole").eq("user_id",user.id);
+      let putQuery=supabase.from("golfiq_putting_details").select("hole,putts,distance").eq("user_id",user.id);
       putQuery=target.import_id?putQuery.eq("import_id",target.import_id):putQuery.like("source_key",`backfill:${roundId}:putt:%`);
       const {data:existingPut,error:putReadErr}=await putQuery;
       if(putReadErr)throw putReadErr;
-      const known = new Set((existingPut || []).map((x)=>Number(x.hole)));
-      const newPut = hd.filter((h)=>h.first_putt_distance_ft != null && h.putts != null && !known.has(Number(h.hole))).map((h)=>({
-          user_id: user.id,
-          source_key: `backfill:${roundId}:putt:${h.hole}`,
-          round_date: target.played_on,
-          course_id: target.course_id,
-          hole: Number(h.hole),
-          distance: Number(h.first_putt_distance_ft),
-          putts: Number(h.putts),
-          sg: h.putting_sg == null ? 0 : Number(h.putting_sg),
-          import_id: target.import_id || null,
-          updated_at: new Date().toISOString()
-        }));
-      if (newPut.length) {
-        const { error: newPutErr } = await supabase.from("golfiq_putting_details").upsert(newPut, {
-          onConflict: "source_key"
-        });
-        if (newPutErr) throw newPutErr;
-        filled += newPut.length;
-      }
+      const known=new Map((existingPut||[]).map(x=>[Number(x.hole),x] as const));
+      const newPut=puttingRows(hd).filter(h=>{
+        const prior=known.get(h.hole);
+        if(prior&&(Number(prior.putts)!==h.putts||Number(prior.distance)!==h.distance))
+          throw Error('Review conflicting putting data on hole '+h.hole);
+        return !prior;
+      });
+      await persistRound(supabase,target,{
+        ...merged,user_id:user.id,scores:incoming("score"),
+        gross:intOrNull(incomingRound.gross_score),net:intOrNull(incomingRound.net_score)
+      },"backfill",{parsed:mergedParsed,putting_rows:newPut});
+      filled+=newPut.length;
       return new Response(JSON.stringify({
         ok: true,
         round_id: roundId,

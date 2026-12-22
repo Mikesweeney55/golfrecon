@@ -771,13 +771,17 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
   const {data:members,error:mErr}=await supabase.from("golfrecon_platoon_members").select("id,client_key").eq("platoon_id",platoonId).eq("status","active");
   if(mErr)throw mErr;
   const memberIdByKey=new Map((members||[]).map((m:any)=>[m.client_key||m.id,m.id]));
-  const {data:existing,error:eErr}=await supabase.from("golfrecon_missions").select("id,client_key").eq("platoon_id",platoonId);
+  const {data:existing,error:eErr}=await supabase.from("golfrecon_missions").select("id,client_key,rules_notes,format").eq("platoon_id",platoonId);
   if(eErr)throw eErr;
   const byKey=new Map((existing||[]).filter((m:any)=>m.client_key).map((m:any)=>[m.client_key,m]));
   for(const mission of incoming){
     const clientKey=keyFor(mission?.id,`mission-${crypto.randomUUID()}`);
     const found=byKey.get(clientKey);
     if(found&&!overwrite)continue;
+    if(mission.type!=='war'&&(resultsOnly(mission)||resultsOnly(found))){
+      if(!String(mission.notes||'').includes('[[GR_RESULTS_ONLY]]'))mission.notes=(mission.notes||'')+'\n[[GR_RESULTS_ONLY]]';
+      for(const row of mission.results||[])if(row)delete row.scorecard_seed;
+    }
     const row={
       platoon_id:platoonId,created_by:user.id,client_key:clientKey,title:text(mission?.title)||null,
       mission_type:["skirmish","battle","war"].includes(mission?.type)?mission.type:"battle",
@@ -924,20 +928,31 @@ function roundHasAnyHoleScores(scores:any){
  * If the member already uploaded a personal round (same date + gross/net), link that
  * row instead of creating a second Mission totals shell.
  */
+function resultsOnly(m:any){
+  if(!m)return false;
+  return m.results_only===true||m.result_scope==='results_only'||m.type==='war'||
+    m.id==='mission-2026-mytime-masters'||m.mission_id==='mission-2026-mytime-masters'||
+    /\[\[GR_(?:RESULTS_ONLY\]\]|SEED:mytime-masters-2026:)/i.test(m.notes||m.rules_notes||'')||
+    /\b(?:multi|[2-9]|\d{2,})[ -]rounds?\s+(?:results|totals|aggregate|standings)\b/i.test(m.format||'');
+}
 async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:any){
   const {data:members,error}=await supabase.from("golfrecon_platoon_members")
     .select("id,user_id,client_key").eq("platoon_id",platoonId).eq("status","active");
   if(error)throw error;
   const byKey=new Map((members||[]).map((m:any)=>[String(m.client_key||m.id),m]));
+  const {data:stored,error:storedError}=await supabase.from("golfrecon_missions")
+    .select("client_key,rules_notes,format").eq("platoon_id",platoonId);
+  if(storedError)throw storedError;
+  const summaries=new Set((stored||[]).filter(resultsOnly).map((m:any)=>m.client_key));
   let saved=0,skipped=0,linked=0;
   const errors:string[]=[];
   for(const mission of (Array.isArray(snapshot?.missions)?snapshot.missions:[])){
     if(mission?.type==="war"||(mission?.status&&mission.status!=="completed"))continue;
     // Older browsers can still send scorecard seeds for this aggregate plaque.
-    if(mission?.id==="mission-2026-mytime-masters"||String(mission?.notes||"").includes("[[GR_SEED:mytime-masters-2026:"))continue;
+    if(resultsOnly(mission)||summaries.has(mission.id))continue;
     for(const r of (Array.isArray(mission?.results)?mission.results:[])){
       const seed=r?.scorecard_seed;
-      if(!seed?.fingerprint||!seed.member_id){skipped++;continue}
+      if(resultsOnly(seed)||resultsOnly(r)||!seed?.fingerprint||!seed.member_id){skipped++;continue}
       const member=byKey.get(String(seed.member_id));
       if(!member?.user_id){skipped++;continue}
       const total=(v:any)=>text(v)&&Number.isFinite(Number(v))?Math.trunc(Number(v)):null;
@@ -947,12 +962,19 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
       // Numbered rows may be sparse or out of order. Never reuse one by position.
       const holes=18;
       const numbered=holeRows.some((h:any)=>!!text(h?.hole));
+      if(numbered&&(new Set(holeRows.map((h:any)=>Number(h.hole))).size!==holeRows.length||
+        holeRows.some((h:any)=>!Number.isInteger(Number(h.hole))||Number(h.hole)<1||Number(h.hole)>holes))){
+        errors.push('Review repeated or invalid hole numbers.');continue;
+      }
       const seedScores=Array.from({length:holes},(_,i)=>{
         const h=numbered?holeRows.find((x:any)=>Number(x?.hole)===i+1):holeRows[i];
         return total(h?.score);
       });
       const hasHoleScores=roundHasAnyHoleScores(seedScores);
       if(gross==null&&net==null&&!hasHoleScores){skipped++;continue}
+      if(!hasHoleScores&&!mission.courseId&&!String(mission.notes||'').includes('[[GR_SINGLE_ROUND]]')){
+        skipped++;continue;
+      }
       if(gross!=null&&gross>=120&&!hasHoleScores){skipped++;continue}
       const sourceKey=`mission:${seed.fingerprint}`;
       const playedOn=text(seed.date)||text(mission.date);

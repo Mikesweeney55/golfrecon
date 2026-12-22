@@ -191,6 +191,7 @@ function syncLeaguePointsNotes(m){
   return m;
 }
 function hydrateMissionControlFields(m){
+  if(m&&m.type!=='war'&&resultsOnly(m)&&!String(m.notes||'').includes('[[GR_RESULTS_ONLY]]'))m.notes=(m.notes||'')+'\n[[GR_RESULTS_ONLY]]';
   if(!m||m.type==='war')return m;
   if(/\[\[GR_LEAGUE:0\]\]/.test(String(m.notes||'')))m.league_points=false;
   else if(m.league_points==null)m.league_points=true;
@@ -624,10 +625,18 @@ function repairDoubledMissionTotals(mission,{fixFormat=true}={}){
  * limited personal Round (gross/net) so the signed-in member can open Rounds and
  * fill hole detail later — never seed absurd totals (≥120 with no holes).
  */
+function resultsOnly(m){
+  if(!m)return false;
+  return m.results_only===true||m.result_scope==='results_only'||m.type==='war'||
+    m.id==='mission-2026-mytime-masters'||m.mission_id==='mission-2026-mytime-masters'||
+    /\[\[GR_(?:RESULTS_ONLY\]\]|SEED:mytime-masters-2026:)/i.test(m.notes||m.rules_notes||'')||
+    /\b(?:multi|[2-9]|\d{2,})[ -]rounds?\s+(?:results|totals|aggregate|standings)\b/i.test(m.format||'');
+}
+window.grResultsOnly=resultsOnly;
 function attachScorecardSeeds(mission,p){
   if(!mission||!Array.isArray(mission.results))return mission;
   // This legacy battle records a four-round plaque, with no individual scorecards.
-  if(mission.id==='mission-2026-mytime-masters'||String(mission.notes||'').includes('[[GR_SEED:mytime-masters-2026:')){
+  if(resultsOnly(mission)){
     for(const row of mission.results)if(row?.scorecard_seed)delete row.scorecard_seed;
     return mission;
   }
@@ -654,6 +663,7 @@ function attachScorecardSeeds(mission,p){
       member_id:member.id,
       member_name:(typeof window.grMemberLabel==='function'?window.grMemberLabel(member):null)||member.name||r.player_name,
       mission_id:mission.id,
+      result_scope:mission.courseId||String(mission.notes||'').includes('[[GR_SINGLE_ROUND]]')?'single':undefined,
       mission_title:mission.title||mission.locationName||'Mission',
       date:mission.date||'',
       course_name:cleanCourse(mission.locationName||''),
@@ -726,11 +736,11 @@ function claimMissionScorecardsIntoPersonalDb(p,{currentMemberId=null,missionId=
   const seeds=[];
   const created=[];
   for(const m of (p?.missions||[])){
-    if(m?.type==='war')continue;
+    if(resultsOnly(m))continue;
     if(isCupDuplicateMission(m))continue;
     if(only.size&&!only.has(String(m.id)))continue;
     for(const r of (m.results||[])){
-      const seed=r.scorecard_seed;if(!seed?.fingerprint)continue;
+      const seed=r.scorecard_seed;if(!seed?.fingerprint||resultsOnly(seed))continue;
       if(String(seed.member_id)!==String(selfId))continue;
       const out=window.grMergeMissionSeedIntoPersonal(seed,r);
       if(out?.claimed||out?.merged){
@@ -757,6 +767,7 @@ function buildCompletedMissionFromImport(input){
   if(!results.length)return {ok:false,error:'Match at least one player before creating the Mission.'};
   const guestList=[...new Set((Array.isArray(input?.guests)?input.guests:[]).map(g=>String(g||'').trim()).filter(Boolean))];
   let notes=String(input?.notes||'');
+  if(resultsOnly(input))notes+='\n[[GR_RESULTS_ONLY]]';
   if(guestList.length&&!/\[\[GR_GUESTS:/.test(notes)){
     notes=`${notes}${notes?'\n':''}[[GR_GUESTS:${JSON.stringify(guestList)}]]`;
   }

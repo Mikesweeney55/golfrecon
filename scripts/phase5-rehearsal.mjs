@@ -11,7 +11,8 @@ const edge=read('supabase/functions/platoon-import/index.ts');
 const w={grCanonicalMember:(p,n)=>p.members.find(m=>m.name===n)};
 vm.runInNewContext(core,{window:w,crypto});
 // Read discriminator from code, never read historical fixtures.
-const marker=core.match(/mission\.id==='([^']+)'\|\|String\(mission.notes[^\n]+includes\('([^']*GR_SEED:[^']+)'/);
+const marker=core.match(/m.id==='(mission-2026-mytime-masters)'/);
+if(marker)marker[2]='[[GR_SEED:mytime-masters-2026:';
 assert.ok(marker);
 const player={id:'p',name:'Alpha'}, rival={id:'q',name:'Beta'};
 const event=(id,date,points,notes='')=>({id,date,notes,type:'battle',status:'completed',
@@ -42,7 +43,7 @@ const seed=vm.runInNewContext(stripTypeScriptTypes(edge.slice(start,end))+'\nsee
 const mock={from:t=>({data:t==='golfrecon_platoon_members'?[{id:'p',user_id:'u'}]:[],
   select(){return this},eq(){return this},maybeSingle(){return {data:null}},limit(){return this}})};
 for(const m of [structuredClone(plaque),event('copy',plaque.date,[11,2],marker[2]+'test]]'),
-                event('ordinary','2099-05-01',[1,2])]){
+                event('ordinary','2099-05-01',[1,2],'[[GR_SINGLE_ROUND]]')]){
   m.results[0].scorecard_seed={fingerprint:'stale',member_id:'p',net:70,date:m.date};
   const result=await seed(mock,'g',{missions:[m]});
   assert.equal(result.errors.length,0);

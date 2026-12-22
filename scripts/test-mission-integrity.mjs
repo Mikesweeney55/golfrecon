@@ -26,7 +26,7 @@ function database({prior,fail=false,existing=true}={}){
     golfrecon_mission_participants:[],golfiq_round_imports:[],golfiq_rounds:prior?[prior]:[]
   };
   return {writes,async rpc(name,args){
-    assert.equal(name,'gr_write_round');
+    assert.equal(name,'gr_write_round_v9');
     writes.push({table:'golfiq_rounds',values:args.proposed,where:{id:args.target_id}});
     if(fail)return {error:new Error('simulated write failure')};
     return {data:{...args.proposed,id:args.target_id||'added'}};

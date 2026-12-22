@@ -46,7 +46,7 @@ export function planRound(old,add,kind){
 export async function persistRound(db,old,add,kind,receipt=null,separate=false){
   const next=planRound(old,add,kind);
   if(old&&!["archive","restore"].includes(kind)&&JSON.stringify(next)===JSON.stringify(old)&&!receipt)return old;
-  const {data,error}=await db.rpc('gr_write_round',{
+  const {data,error}=await db.rpc('gr_write_round_v9',{
     owner_id:add.user_id,target_id:old?.id??null,expected:old?.updated_at??null,
     proposed:next,origin:kind,receipt,separate
   });

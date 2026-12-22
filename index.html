@@ -6027,6 +6027,7 @@ function findCourseForImport(r){
   return sameClub[0];
 }
 function createCourseFromImport(r){
+  if(window.grResultsOnly?.(r))return null;
   const hd=(r.holes_detail||r.hole_details||[]).slice().sort((a,b)=>Number(a.hole)-Number(b.hole));
   // Default to 18 when the scorecard shell is missing — still keep the course in the dropdown.
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
@@ -6069,6 +6070,7 @@ function createCourseFromImport(r){
   return c;
 }
 function resolveCourseForImport(r){
+  if(window.grResultsOnly?.(r))return null;
   return ensureCalusaCourseForImport(r) || findCourseForImport(r) || createCourseFromImport(r);
 }
 function importSignature(r){
@@ -6121,6 +6123,7 @@ function missionSeedSignature(seed){
   ].join('|');
 }
 function findPersonalRoundForMissionSeed(seed){
+  if(window.grResultsOnly?.(seed))return null;
   if(!seed||typeof db==='undefined'||!Array.isArray(db?.rounds))return null;
   if(seed.fingerprint){
     const missionKey=`mission:${seed.fingerprint}`;
@@ -6338,6 +6341,7 @@ window.grCollapseDuplicateMissionPersonalRounds=collapseDuplicateMissionPersonal
  * date/course/gross, this tags it to the Mission instead of creating a second row.
  */
 function mergeMissionSeedIntoPersonal(seed,resultRow){
+  if(window.grResultsOnly?.(seed)||window.grResultsOnly?.(resultRow))return {claimed:false};
   if(!seed||typeof db==='undefined'||!Array.isArray(db.rounds))return {claimed:false};
   try{
     const hasHoles=Array.isArray(seed.holes)&&seed.holes.some(h=>h&&h.score!=null&&h.score!==""&&Number.isFinite(Number(h.score)));
@@ -6346,6 +6350,7 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
     // member can open Rounds and add hole detail later. Refuse empty / absurd shells.
     if(!hasHoles){
       if(!hasTotals)return {claimed:false,skipped:'empty'};
+      if(!seed.course_id&&seed.result_scope!=='single')return {claimed:false,skipped:'unconfirmed'};
       if(Number.isFinite(Number(seed.gross))&&Number(seed.gross)>=120)return {claimed:false,skipped:'corrupt-total'};
       seed={...seed,limited:true};
     }
@@ -6459,6 +6464,7 @@ window.grMissionSeedToParsed=missionSeedToParsed;
 window.grClaimAndPersistMissionRounds=claimAndPersistMissionRounds;
 
 function mergeImportedRound(parsed, importId){
+  if(window.grResultsOnly?.(parsed?.round))return {added:false,reason:"standings"};
   const r=parsed?.round;
   if(!r)return false;
   const c=resolveCourseForImport(r);
@@ -6605,6 +6611,11 @@ document.getElementById('analyzeImport').onclick=async()=>{
 document.getElementById('saveImport').onclick=async()=>{
   if(!pendingImport)return;
   const r=pendingImport.round||pendingImport;
+  if(window.grResultsOnly?.(r))return alert('Save tournament totals as standings only.');
+  if(!(r.holes_detail||[]).some(h=>Number(h.score)>0)){
+    if(!confirm('Confirm these totals are for one round at one course. For tournament totals, cancel and use standings only.'))return;
+    r.result_scope='single';
+  }
   const sameDay=db.rounds.filter(x=>String(x.date)===String(r.date));
   let existing=null;
   if(sameDay.length){
@@ -6727,13 +6738,13 @@ initializeAuth();
 
 </script>
   <script src="platoon-recap-shared.js?v=253"></script>
-  <script src="platoon-mission-core.js?v=302"></script>
+  <script src="platoon-mission-core.js?v=303"></script>
   <script src="platoon-hq-records.js?v=245"></script>
   <script src="platoons-v15-real.js?v=301"></script>
-  <script src="mytime-masters-2026-seed.js?v=1"></script>
+  <script src="mytime-masters-2026-seed.js?v=2"></script>
   <script src="dev-mobile-pregame-form-core.js?v=301"></script>
   <script src="dev-v15.5-results.js?v=302"></script>
-<script src="past-mission-import.js?v=301"></script>
+<script src="past-mission-import.js?v=302"></script>
 <script src="mission-delete.js?v=4"></script>
 </body>
 </html>

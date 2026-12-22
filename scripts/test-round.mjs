@@ -7,7 +7,7 @@ const mission={...base,source_key:'mission:player|v2:one',net:73,scores:[4,null,
 function fake(){
   let row;
   return {async rpc(name,p){
-    assert.equal(name,'gr_write_round');
+    assert.equal(name,'gr_write_round_v9');
     if(row){assert.equal(p.target_id,row.id);assert.equal(p.expected,row.updated_at)}
     row={...p.proposed,id:'fixed',import_id:'receipt',updated_at:(row?.updated_at||0)+1};
     return {data:row};
