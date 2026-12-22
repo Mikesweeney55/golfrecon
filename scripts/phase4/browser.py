@@ -77,6 +77,79 @@ def rejected(fragment, fn):
     raise AssertionError('Expected rejection: ' + fragment)
 
 
+def controls(page, parsed, rows):
+    width = page.viewport_size['width']
+    page.set_default_timeout(8000)
+    alerts, attempts = [], []
+    def intercept(route):
+        req = route.request
+        if req.method != 'POST':
+            return route.fallback()
+        body = req.post_data_json
+        action = body.get('action')
+        headers = {'Access-Control-Allow-Origin': SITE}
+        if action == 'parse':
+            assert body['images'][0]['data'].startswith('/9j/')
+            return route.fulfill(json=parsed, headers=headers)
+        if action == 'parse_personal_round_directions':
+            return route.fulfill(json={}, headers=headers)
+        if action == 'save':
+            attempts.append(body['round_request_id'])
+            if len(attempts) == 1:
+                return route.fulfill(status=503, json={'error':'fixture outage'}, headers=headers)
+        route.fallback()
+    page.route(API + '/functions/v1/*', intercept)
+    page.on('dialog', lambda d: (alerts.append(d.message), d.dismiss()))
+    image = dict(name='card.png', mimeType='image/png', buffer=page.locator('#importBtn').screenshot())
+    def review():
+        page.click('#importBtn')
+        page.set_input_files('#fileInput', image)
+        assert 'card.png' in page.inner_text('#fileList')
+        page.click('#analyzeImport')
+        page.wait_for_selector('#importReview')
+        assert '72' in page.inner_text('#importReview')
+    review()
+    page.click('#backImport')
+    page.click('#closeImport')
+    assert not rows()
+    review()
+    page.click('#saveImport')
+    page.wait_for_selector('#saveImport:enabled')
+    assert alerts == ['fixture outage'] and not rows(), alerts
+    page.click('#saveImport')
+    page.wait_for_selector('#importDialog', state='hidden')
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    saved, = rows()
+    assert saved['scores'] == [4]*18
+    print('PASS upload, cancel, failure and retry', width)
+    review()
+    enabled = page.is_enabled('#saveImport')
+    if enabled:
+        page.click('#saveImport')
+        assert alerts[-1].startswith('Add to which round')
+        assert rows() == [saved]
+    else:
+        print('DEFECT second save disabled', width)
+    page.click('#closeImport')
+    page.click('[data-view="rounds"]')
+    page.click('[data-round-action]')
+    page.fill('#editNet', '69')
+    page.click('#closeEditRound')
+    assert rows() == [saved]
+    page.click('[data-round-action]')
+    page.fill('#editNet', '70')
+    with page.expect_navigation():
+        page.click('#saveEditRound')
+    page.wait_for_selector('#appShell', state='visible')
+    updated, = rows()
+    assert updated['id'] == saved['id'] and updated['scores'] == saved['scores']
+    page.click('[data-view="rounds"]')
+    page.click('[data-round-action]')
+    assert page.input_value('#editNet') == '70'
+    print('PASS score correction after reload', width)
+    assert enabled, 'second save disabled'
+
+
 def case(browser, admin, html, n, first):
     email = uuid.uuid4().hex + '@example.com'
     password = secrets.token_urlsafe(24) + 'Aa1!'
@@ -132,6 +205,10 @@ def case(browser, admin, html, n, first):
     def save():
         return call(b, 'save', parsed=parsed, round_request_id=str(uuid.uuid4()))
 
+    if first in ('desktop', 'mobile'):
+        controls(a if first == 'desktop' else b, parsed, rows)
+        assert not ea + eb, ea + eb
+        return
     if first == 'personal':
         if n == 18:
             # Simulate losing a successful response and resending from a second device.
@@ -202,6 +279,15 @@ def case(browser, admin, html, n, first):
             totals = {r['name']: (r['net'], r['gross'], r['points']) for r in board['rows']}
             assert totals == {'Guest Alpha': (70, 82, expected), 'Guest Beta': (71, 80, 2)}, totals
             assert one()['id'] == restored['id']
+            for device in (a, b):
+                device.reload()
+                device.wait_for_function("!platoonSyncBusy && document.querySelector('#syncPill').classList.contains('ok')")
+                device.click('[data-view="groups"]', timeout=8000)
+                cells = device.locator('.gr-war-board tbody tr')
+                cells.first.wait_for(timeout=8000)
+                assert cells.count() == 2
+                assert ('Guest Alpha' if expected == 4 else 'Guest Beta') in cells.first.inner_text()
+                assert cells.first.locator('td').last.inner_text() == str(max(expected, 2))
             print('PASS 18 War totals and ranking after mobile reload, Alpha points', expected)
     assert not ea + eb, ea + eb
 
@@ -218,7 +304,7 @@ def main():
         admin = p.request.new_context(base_url=API, extra_http_headers={'apikey': key, 'Authorization': 'Bearer '+key})
         browser = p.chromium.launch()
         for n in (18, 12):
-            for first in ('personal', 'mission'):
+            for first in (('personal', 'mission', 'desktop', 'mobile') if n == 18 else ('personal', 'mission')):
                 label = f'{n} holes, {first} first'
                 try:
                     case(browser, admin, html, n, first)
