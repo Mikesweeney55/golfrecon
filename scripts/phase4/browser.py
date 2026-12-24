@@ -260,6 +260,39 @@ def case(browser, admin, html, n, first):
             assert fresh['missions'][0]['id'] == 'outing'
             assert one() == restored
         print('PASS 18 desktop and mobile reload after restore', first)
+    if first == 'personal' and n == 18:
+        extra = str(uuid.uuid4())
+        plaque = 'mytime-masters-tees-18-holes'
+        for table, row in [
+            ('golfiq_courses', dict(id=plaque, name='MyTime Masters', tees='Unknown')),
+            ('golfiq_rounds', dict(id=str(uuid.uuid4()), user_id=uid, source_key='mission:summary-'+uid,
+                played_on=day, course_id=plaque, gross=0, net=91, holes=18, scores=[])),
+            ('golfiq_round_imports', dict(id=extra, user_id=uid, played_on=day, parsed=parsed, source_app='fixture')),
+            ('gr_round_sources', dict(golfer=uid, source='import:'+extra, receipt_id=extra, canonical=current['id'])),
+            ('golfiq_putting_details', [dict(user_id=uid, import_id=extra, round_date=day, course_id=course,
+                source_key=extra+str(i), hole=i, distance=10, putts=2) for i in range(1,19)]),
+            ('golfiq_putting_details', dict(user_id=uid, import_id=current['import_id'], round_date=day,
+                source_key='primary-'+uid, hole=1, distance=12, putts=2, course_id=course))
+        ]:
+            response = admin.post('/rest/v1/'+table, data=row)
+            assert response.ok, (table, response.status)
+        for device in (a,b):
+            device.reload()
+            device.wait_for_function("!platoonSyncBusy && document.querySelector('#syncPill').classList.contains('ok')")
+            stats = device.evaluate("""id => ({stats:courseRoundStats(id), options:courseDropdownOptions(id),
+                rounds:db.rounds.length,putts:db.puttingDetails})""", course)
+            assert stats['rounds']==1 and stats['stats']['score']==72 and stats['stats']['putts']==36, stats['stats']
+            assert plaque not in stats['options'] and course in stats['options']
+            assert len(stats['putts'])==18 and all(p['roundId']==current['id'] for p in stats['putts'])
+            assert next(p['distance'] for p in stats['putts'] if p['hole']==1)==12
+            print('PASS course picker, personal totals, secondary putting and primary precedence',device.viewport_size['width'])
+        call(a,'delete',id=current['import_id'])
+        hidden = b.evaluate("() => callImportFunction({action:'bootstrap'})")
+        assert not hidden['rounds'] and not hidden['puttingDetails']
+        assert not call(b,'list')['imports']
+        call(b,'restore',id=current['id'])
+        assert len(a.evaluate("() => callImportFunction({action:'bootstrap'})")['puttingDetails'])==18
+        print('PASS secondary import archive and restore')
     if first == 'mission' and n == 18:
         # The existing standalone outing must never contribute to this War.
         state = call(a, 'bootstrap')['platoon']

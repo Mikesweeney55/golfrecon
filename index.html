@@ -1937,7 +1937,7 @@ const SUPABASE_PUBLISHABLE_KEY='sb_publishable_iH2PBfgEpQ4ZhJ-x410_0Q_wqkw3yvg';
 
 const AUTH_STORAGE_KEY='golfreconAuthSessionV1';
 const AUTH_USER_KEY='golfreconAuthUserV1';
-const DB_CACHE_KEY='golfreconDbCacheV1';
+const DB_CACHE_KEY='golfreconDbCacheV2';
 let authSession=null;
 let authMode='signin';
 
@@ -2338,13 +2338,8 @@ function applyDirectionalDataFromImports(imports){
   for(const row of (imports||[])){
     const pr=row?.parsed?.round||row?.parsed;
     if(!pr)continue;
-    let r=db.rounds.find(x=>String(x.supabaseImportId||'')===String(row.id||''));
-    if(!r){
-      r=db.rounds.find(x=>{
-        const c=course(x.courseId);
-        return String(x.date||'')===String(pr.date||'') && Number(x.gross)===Number(pr.gross_score??pr.gross) && normalizeCourseName(c?.name||c?.baseName)===normalizeCourseName(pr.course_name);
-      });
-    }
+    const r=row.round_id?db.rounds.find(x=>x.id===row.round_id):
+      db.rounds.find(x=>row.id&&x.supabaseImportId===row.id);
     if(!r)continue;
     applyParsedDirectionsToRound(r,row.parsed||pr);
   }
@@ -4703,7 +4698,8 @@ function gameSelectedPutting(){
     const pn=puttingCourseNameForCourse(c);
     if(pn)allowed.add(`${r.date}|${pn}`);
   });
-  return db.puttingDetails.filter(p=>allowed.has(`${p.date}|${p.course}`));
+  const ids=new Set(rs.map(r=>r.id));
+  return db.puttingDetails.filter(p=>p.roundId?ids.has(p.roundId):allowed.has(`${p.date}|${p.course}`));
 }
 function weightedDistributionFromRounds(rs,key){
   const use=rs.filter(r=>r[key]);
@@ -5011,7 +5007,7 @@ function missingRoundStats(r){
       if(!hit && !d)girDir++;
     }
   }
-  const puttingKnown=new Set(db.puttingDetails.filter(p=>p.date===r.date && normalizeCourseName(p.course)===normalizeCourseName(c?.name) && Number.isFinite(Number(p.distance))).map(p=>Number(p.hole)));
+  const puttingKnown=new Set(db.puttingDetails.filter(p=>(p.roundId?p.roundId===r.id:p.date===r.date && normalizeCourseName(p.course)===normalizeCourseName(c?.name)) && p.distance!=null && Number.isFinite(Number(p.distance))).map(p=>Number(p.hole)));
   const firstPutts=Math.max(0,n-puttingKnown.size);
   return {fw,gir,putts,firstPutts,fwDir,girDir,missDirs:fwDir+girDir};
 }
@@ -6740,7 +6736,7 @@ initializeAuth();
   <script src="platoon-recap-shared.js?v=253"></script>
   <script src="platoon-mission-core.js?v=303"></script>
   <script src="platoon-hq-records.js?v=245"></script>
-  <script src="platoons-v15-real.js?v=301"></script>
+  <script src="platoons-v15-real.js?v=302"></script>
   <script src="mytime-masters-2026-seed.js?v=2"></script>
   <script src="dev-mobile-pregame-form-core.js?v=301"></script>
   <script src="dev-v15.5-results.js?v=302"></script>

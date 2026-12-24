@@ -454,6 +454,7 @@ function courseSelectMarkup(currentName,currentId,selectId='grMCourse'){
   }catch{}
   try{
     (loadPlatoonLocal().missions||[]).forEach(m=>{
+      if(window.grResultsOnly?.(m))return;
       const n=String(m?.locationName||'').trim();
       if(!n||n==='Course TBD'||n==='Multi-course')return;
       if(opts.some(o=>o.includes(`>${E(n)}<`)||o.includes(`value="name:${E(n)}"`)))return;

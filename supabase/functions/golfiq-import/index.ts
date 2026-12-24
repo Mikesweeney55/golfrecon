@@ -902,6 +902,51 @@ function cleanImportedCourseName(v) {
   }
   return s;
 }
+// Project reviewed links without changing the original receipts or scorecards.
+const summaryCourse="mytime-masters-tees-18-holes";
+function roundView(cards,links){
+  const ids=new Map(cards.map(r=>[r.id,r]));
+  const byReceipt=new Map();
+  const blocked=new Set();
+  const redirects=new Map();
+  for(const a of links){
+    if(a.canonical&&!ids.has(a.canonical))throw Error("Incomplete round history. Refresh before editing.");
+    if(a.receipt_id)byReceipt.set(a.receipt_id,a.canonical);
+    redirects.set(a.source,a.canonical);
+  }
+  for(const r of cards){
+    if(r.import_id&&!byReceipt.has(r.import_id))byReceipt.set(r.import_id,r.id);
+    if((redirects.has(r.source_key)&&redirects.get(r.source_key)!==r.id)||
+       (r.import_id&&byReceipt.get(r.import_id)!==r.id)||
+       (r.course_id===summaryCourse&&r.source_key?.startsWith("mission:")&&
+        !r.gross&&!(r.scores||[]).some(v=>Number(v)>0)))blocked.add(r.id);
+  }
+  const visible=cards.filter(r=>!r.archived_at&&!blocked.has(r.id));
+  const active=new Map(visible.map(r=>[r.id,r]));
+  function putting(rows){
+    const seen=new Set(),out=[];
+    // Prefer primary detail. Keep legacy rows without a receipt unless explicitly hidden.
+    for(const p of rows){
+      const id=p.import_id?byReceipt.get(p.import_id):p.source_key?.match(/^backfill:([^:]+):putt:/)?.[1];
+      if(id===null||(id&&!active.has(id)))continue;
+      const r=active.get(id);
+      if(r){
+        const key=id+":"+p.hole;
+        if(seen.has(key))continue;
+        seen.add(key);
+        out.push({...p,roundId:id,course_id:r.course_id,round_date:r.played_on});
+      }else out.push(p);
+    }
+    return out;
+  }
+  const priority=p=>byReceipt.has(p.import_id)&&active.get(byReceipt.get(p.import_id))?.import_id===p.import_id?0:1;
+  return {visible,blocked,byReceipt,active,putting:rows=>putting([...rows].sort((a,b)=>priority(a)-priority(b)))};
+}
+async function receiptLinks(db,uid){
+  const {data,error}=await db.from("gr_round_sources").select("source,receipt_id,canonical").eq("golfer",uid);
+  if(error)throw error;
+  return data||[];
+}
 async function bootstrapCore(supabase, user) {
   await ensureUserProfile(supabase, user);
   const claimedLegacy = await claimLegacyData(supabase, user);
@@ -928,17 +973,12 @@ async function bootstrapCore(supabase, user) {
     putRes,
     clubsRes
   ])if (r.error) throw r.error;
+  const view=roundView(roundsRes.data||[],await receiptLinks(supabase,user.id));
   const courses = [];
   for (const c of (coursesRes.data || [])){
+    if(c.id===summaryCourse&&!view.visible.some(r=>r.course_id===c.id))continue;
     const cleanName = cleanImportedCourseName(c.name);
     const cleanBase = cleanImportedCourseName(c.base_name || c.name);
-    if (cleanName && (cleanName !== c.name || cleanBase !== c.base_name)) {
-      await supabase.from("golfiq_courses").update({
-        name: cleanName,
-        base_name: cleanBase || cleanName,
-        updated_at: new Date().toISOString()
-      }).eq("id", c.id);
-    }
     courses.push({
       id: c.id,
       name: cleanName || c.name,
@@ -959,11 +999,12 @@ async function bootstrapCore(supabase, user) {
       c.id,
       c
     ]));
-  const rounds = [], archivedRounds=[], archivedImports=new Set();
+  const rounds = [], archivedRounds=[];
   for (const r of (roundsRes.data || [])){
+      if(view.blocked.has(r.id))continue;
       if(r.archived_at){
         archivedRounds.push({id:r.id,date:r.played_on,courseId:r.course_id,gross:r.gross});
-        if(r.import_id)archivedImports.add(r.import_id);
+
         continue;
       }
       const sourceKey = r.source_key || null;
@@ -1003,7 +1044,8 @@ async function bootstrapCore(supabase, user) {
       });
   }
   // Reading history must not delete equal-score rounds or their original imports.
-  const puttingDetails = (putRes.data || []).filter(x=>!archivedImports.has(x.import_id)).map((p)=>({
+  const puttingDetails = view.putting(putRes.data||[]).map((p)=>({
+      roundId:p.roundId||null,
       date: p.round_date,
       course: cmap.get(p.course_id)?.name || p.course_id,
       hole: p.hole,
@@ -1254,8 +1296,13 @@ ${transcript}`;
         ascending: true
       });
       if (error) throw error;
+      const cards=await supabase.from("golfiq_rounds").select("id,import_id,course_id,source_key,archived_at,gross,scores").eq("user_id",user.id);
+      if(cards.error)throw cards.error;
+      const view=roundView(cards.data||[],await receiptLinks(supabase,user.id));
+      const imports=(data||[]).filter(i=>view.active.has(view.byReceipt.get(i.id)))
+        .map(i=>({...i,round_id:view.byReceipt.get(i.id)}));
       return new Response(JSON.stringify({
-        imports: data || []
+        imports
       }), {
         headers: {
           ...corsHeaders,
@@ -1349,7 +1396,10 @@ ${transcript}`;
       putQuery=target.import_id?putQuery.eq("import_id",target.import_id):putQuery.like("source_key",`backfill:${roundId}:putt:%`);
       const {data:existingPut,error:putReadErr}=await putQuery;
       if(putReadErr)throw putReadErr;
-      const known=new Map((existingPut||[]).map(x=>[Number(x.hole),x] as const));
+      const linked=(await receiptLinks(supabase,user.id)).filter(x=>x.canonical===roundId&&x.receipt_id&&x.receipt_id!==target.import_id);
+      const secondary=linked.length?await supabase.from("golfiq_putting_details").select("hole,putts,distance").eq("user_id",user.id).in("import_id",linked.map(x=>x.receipt_id)):{data:[],error:null};
+      if(secondary.error)throw secondary.error;
+      const known=new Map([...(secondary.data||[]),...(existingPut||[])].map(x=>[Number(x.hole),x] as const));
       const newPut=puttingRows(hd).filter(h=>{
         const prior=known.get(h.hole);
         if(prior&&(Number(prior.putts)!==h.putts||Number(prior.distance)!==h.distance))

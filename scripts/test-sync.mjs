@@ -88,5 +88,5 @@ test('an interrupted write advances the revision and releases the lock',async()=
 });
 test('history load contains no automatic round deletion',()=>{
   const src=read('supabase/functions/golfiq-import/index.ts');
-  assert.doesNotMatch(part(src,'async function bootstrapCore','const puttingDetails = (putRes'),/\.delete\(/);
+  assert.doesNotMatch(part(src,'async function bootstrapCore','const puttingDetails = view.putting'),/\.delete\(/);
 });
