@@ -817,10 +817,13 @@ function leaderboard(p,war){
   return {mode,rows};
 }
 
-function warCard(p,w){
+function childrenOfWar(p,w){
   const kids=typeof window.grWarChildMissions==='function'
     ? window.grWarChildMissions(p,w)
     : (p.missions||[]).filter(m=>m.type!=='war'&&warIdOf(m)===w.id).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  return kids;
+}
+function warCard(p,w,kids){
   const board=leaderboard(p,w);
   const done=kids.filter(m=>m.status==='completed').length;
   const scheduled=kids.filter(m=>m.status!=='completed');
@@ -838,8 +841,8 @@ function warCard(p,w){
   };
   const table=rows.length?`<div class="gr-war-standings-label">Running tournament score</div><div class="gr-war-board-wrap"><table class="gr-leaderboard gr-war-board"><thead><tr><th>Player</th>${schedule.map((m,i)=>`<th>${E(m.title||('R'+(i+1)))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows.map((r,i)=>{const guestBit=r.guest?' (Guest)':'';const cells=(r.rounds||schedule.map(()=>null)).map(cell=>`<td>${E(String(cellScore(cell)))}</td>`).join('');const total=r.running==null?'—':r.running;return `<tr><td>${i+1}. ${E(r.name)}${guestBit}</td>${cells}<td><strong>${E(String(total))}</strong></td></tr>`}).join('')}</tbody></table></div>`:'';
   const scheduleHtml=scheduled.length
-    ? `<div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Scheduled rounds</div>${scheduled.map(m=>missionCard(p,m,false)).join('')}</div>`
-    : `<div class="muted" style="font-size:var(--fs-data);margin-top:8px">No rounds scheduled yet. Edit the War to add dates and courses.</div>`;
+    ? `<details class="gr-war-schedule" style="margin-top:10px"><summary style="cursor:pointer;padding:8px 0;font-weight:700">Scheduled rounds (${scheduled.length})</summary><div class="gr-stack">${scheduled.map(m=>missionCard(p,m,false)).join('')}</div></details>`
+    : (kids.length?'':'<div class="muted">Edit the War to schedule rounds.</div>');
   const results=kids.filter(m=>m.status==='completed');
   return `<div class="card gr-war-card"><div class="gr-war-head"><div><div class="eyebrow">WAR</div><h3>${E(w.title||'War')}</h3><div class="muted" style="font-size:var(--fs-data)">${done} of ${kids.length} Missions complete${warEndOf(w)?` · through ${E(fmtDate(warEndOf(w)))}`:''} · ${E(mode)}</div>${field.length||guests.length?`<div class="muted" style="font-size:var(--fs-data);margin-top:4px">${E([...field,...guests.map(g=>g+' (Guest)')].join(' · '))}</div>`:''}</div><span class="gr-tag gr-war">${done===kids.length&&kids.length?'COMPLETE':'ACTIVE'}</span></div><div class="gr-progress"><span style="width:${pct}%"></span></div>${table}${scheduleHtml}<div class="gr-mini-actions"><button class="button primary" onclick="grOpenMissionEditor('','${E(w.id)}')">+ Mission</button><button class="button secondary" onclick="grOpenWarEditor('${E(w.id)}')">Edit War</button></div><div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Mission Results</div>${results.map(m=>missionCard(p,m,false)).join('')||'<div class="muted" style="font-size:var(--fs-data)">No completed rounds yet.</div>'}</div></div>`;
 }
@@ -878,6 +881,20 @@ function runMyTimeCupRepair(p,{push=true}={}){
   }
 }
 window.grRunMyTimeCupRepair=runMyTimeCupRepair;
+
+function homeSchedule(p){
+  const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
+  const wars=(p.missions||[]).filter(m=>m.type==='war').map(war=>({war,kids:childrenOfWar(p,war)}));
+  const grouped=new Set(wars.flatMap(group=>group.kids));
+  const standalone=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)&&!grouped.has(m));
+  const upcoming=standalone.filter(m=>m.status!=='completed').sort((a,b)=>{
+    const ad=String(a.date||'9999'),bd=String(b.date||'9999');
+    if(ad!==bd)return ad.localeCompare(bd);
+    return String(a.teeTime||'').localeCompare(String(b.teeTime||''));
+  });
+  const complete=standalone.filter(m=>m.status==='completed').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.teeTime||'').localeCompare(String(a.teeTime||'')));
+  return {wars,upcoming,complete};
+}
 
 function groupsV15(){
   if(platoonSubpage==='calendar')return withSubNav(calendarView());
@@ -918,14 +935,7 @@ function groupsV15(){
   }
   // Recompute My Time Points from every completed Mission upload (fixes double-counts).
   runMyTimeCupRepair(p,{push:false});
-  const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
-  const missions=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
-  const upcoming=missions.filter(m=>m.status!=='completed').sort((a,b)=>{
-    const ad=String(a.date||'9999'),bd=String(b.date||'9999');
-    if(ad!==bd)return ad.localeCompare(bd);
-    return String(a.teeTime||'').localeCompare(String(b.teeTime||''));
-  });
-  const complete=standalone.filter(m=>m.status==='completed').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.teeTime||'').localeCompare(String(a.teeTime||'')));
+  const {wars,upcoming,complete}=homeSchedule(p);
   const upcomingBody=upcoming.length
     ? `<div class="gr-stack">${upcoming.map((m,i)=>missionCard(p,m,i===0||phaseOf(m)==='in_progress')).join('')}</div>`
     : `<div class="card gr-empty-upcoming"><strong>No upcoming Missions</strong><span class="muted">Schedule the next round with + Mission, or tap a day on Calendar.</span></div>`;
@@ -953,11 +963,11 @@ function groupsV15(){
         </div>
       </div>
     </section>
-    ${wars.map(w=>warCard(p,w)).join('')}
-    <section class="gr-section gr-upcoming-flash" id="grUpcomingMissions">
+    ${wars.map(({war,kids})=>warCard(p,war,kids)).join('')}
+    ${!upcoming.length&&wars.some(g=>g.kids.some(m=>m.status!=='completed'))?'':`<section class="gr-section gr-upcoming-flash" id="grUpcomingMissions">
       <div class="gr-section-head"><div><div class="eyebrow">NEXT UP</div><h2>Upcoming Missions</h2></div></div>
       ${upcomingBody}
-    </section>
+    </section>`}
     <section class="gr-section" id="grCompletedMissions">
       <div class="gr-section-head"><div><div class="eyebrow">ARCHIVE</div><h2>Completed Missions</h2></div></div>
       ${completedBody}

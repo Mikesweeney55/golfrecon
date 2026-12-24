@@ -59,7 +59,7 @@ h3,.button,.chip,.filter-tab,.game-tab,.stat-tab,.putting-round,.course-pill,.ga
   font-weight:700;
   line-height:1.3;
 }
-.eyebrow,.brand-meta,.metric-label,.gr-standings-title,.gr-war-standings-label,
+.eyebrow,.metric-label,.gr-standings-title,.gr-war-standings-label,
 .gr-eagle-spotlight-label,.gr-eagle-board-label,.gr-hq-mode-tag,
 .global-course-label .eyebrow,.section-head .eyebrow,.game-keys-title .eyebrow{
   font-family:var(--font-stencil);
@@ -314,7 +314,6 @@ dialog{border:0;padding:0;background:transparent;color:var(--text);width:min(620
 .topbar-left{justify-self:start;min-width:0}
 .topbar-right{justify-self:end}
 .brand-title{font-size:var(--fs-title);font-weight:950;letter-spacing:-.03em;line-height:1}
-.brand-meta{display:flex;align-items:center;gap:2px;margin-top:5px;font-size:var(--fs-data);color:var(--muted);font-weight:800}
 .giq-logo{justify-self:center;position:relative;display:flex;align-items:flex-end;gap:0;font-size:var(--fs-title);line-height:.9;font-weight:1000;letter-spacing:-4px;padding:2px 8px 7px;filter:drop-shadow(0 0 8px rgba(184,234,104,.14))}
 .giq-logo::after{content:'';position:absolute;left:13%;right:10%;bottom:0;height:2px;border-radius:999px;background:linear-gradient(90deg,transparent,var(--accent),transparent);box-shadow:0 0 8px rgba(184,234,104,.35)}
 .giq-g{color:#f5f7f6}
@@ -326,7 +325,6 @@ dialog{border:0;padding:0;background:transparent;color:var(--text);width:min(620
 @media(max-width:560px){
   .topbar{grid-template-columns:minmax(62px,1fr) auto minmax(96px,1fr);gap:7px}
   .brand-title{font-size:var(--fs-subtitle)}
-  .brand-meta{font-size:var(--fs-data)}
   .giq-logo{font-size:var(--fs-title);padding-left:4px;padding-right:6px}
   .topbar-right .button{font-size:var(--fs-data);padding:8px 10px}
   .sync-pill{padding:3px 5px;margin-left:2px}
@@ -551,7 +549,23 @@ button.score-box:hover{outline:1px solid rgba(184,234,104,.45)}
 .hole-stat.is-good strong{color:#9ef0b4}
 .hole-preview-block{background:rgba(21,32,28,.96);border:1px solid var(--line);border-radius:14px;padding:11px 12px}
 .hole-preview-block .eyebrow{margin-bottom:8px}
-.hole-recent-strip{display:flex;flex-wrap:wrap;gap:6px}
+#syncPill:not(.err){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#syncPill.err{color:#ffb4ae;margin:0 0 10px;font-size:var(--fs-data)}
+.hole-history-title{display:flex;justify-content:space-between;align-items:baseline;gap:5px;flex-wrap:wrap}
+.hole-history-title small{font-size:11px;color:var(--muted);font-weight:600}
+.hole-history-scroll{overflow-x:auto;direction:rtl;scrollbar-width:thin}
+.hole-history{direction:ltr;width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+.hole-history :is(th,td){padding:4px 0;text-align:center;line-height:1.2;border:0;font-size:14px;color:var(--text)}
+.hole-history th:first-child{position:sticky;left:0;z-index:1;background:#15201c;text-align:left;width:57px;color:var(--muted);font-size:12px}
+.hole-history thead th:not(:first-child){font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.hole-history tr>:last-child{background:rgba(212,175,106,.09)}
+.hole-history thead th:last-child{color:var(--accent);border-top:2px solid var(--accent)}
+.hole-history tbody tr+tr>*{border-top:1px solid rgba(255,255,255,.08)}
+.hole-history td .hole-recent-pip{min-width:26px;height:26px;padding:0 4px;border-radius:7px;font-size:14px}
+.hole-history .shot-mark{font-weight:800;font-size:17px;color:#ffcf92}
+.hole-history .shot-hit{color:#9ef0b4}
+.hole-history .shot-empty{color:var(--muted);font-size:13px}
+.hole-history-key{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.45}
 .hole-recent-pip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-weight:900;font-size:var(--fs-data);color:var(--text)}
 .hole-recent-pip.birdie,.hole-recent-pip.eagle{background:rgba(126,228,154,.16);border-color:rgba(126,228,154,.35);color:#9ef0b4}
 .hole-recent-pip.bogey{background:rgba(255,230,92,.1);border-color:rgba(255,230,92,.28);color:#ffe65c}
@@ -762,7 +776,6 @@ body::after{
 .gr-flag{right:-4px!important;top:-6px!important;color:var(--accent)!important;font-size:var(--fs-data)!important;text-shadow:0 0 10px rgba(186,255,103,.55)}
 .gr-word strong{font-size:var(--fs-subtitle)!important;letter-spacing:.13em!important;text-shadow:0 0 14px rgba(186,255,103,.10)}
 .gr-word small{font-size:var(--fs-data)!important;letter-spacing:.19em!important;color:#a9c1b5!important;margin-top:6px!important}
-.brand-meta{margin-top:6px!important;gap:6px!important}
 .giq-logo{
   border:1px solid rgba(186,255,103,.13);border-radius:16px;
   background:linear-gradient(180deg,rgba(16,38,28,.72),rgba(6,18,13,.35));
@@ -908,8 +921,8 @@ body::after{
 .app-shell{max-width:1180px;padding:16px 20px 108px}
 
 .topbar{
-  min-height:76px;
-  padding:13px 18px;
+  min-height:60px;
+  padding:10px 18px;
   margin-bottom:14px;
   border:1px solid rgba(199,255,102,.17);
   border-radius:16px;
@@ -941,7 +954,6 @@ body::after{
 .gr-flag{color:var(--accent2)!important;text-shadow:0 0 10px rgba(67,180,255,.5)}
 .gr-word strong{font-size:var(--fs-title)!important;letter-spacing:.15em!important;color:#f5faf7}
 .gr-word small{font-size:var(--fs-data)!important;letter-spacing:.22em!important;color:#9eb4aa!important}
-.brand-meta{margin-top:6px!important;letter-spacing:.10em;text-transform:uppercase}
 .giq-logo{
   font-size:var(--fs-title)!important;
   border:1px solid rgba(199,255,102,.15)!important;
@@ -1054,14 +1066,13 @@ input:focus,select:focus,textarea:focus,.chat-input:focus,.pregame-course-select
 
 @media(max-width:760px){
   .app-shell{padding:10px 10px 100px!important}
-  .topbar{grid-template-columns:minmax(0,1fr) auto!important;padding:10px 11px!important;border-radius:12px!important;min-height:62px!important}
+  .topbar{grid-template-columns:minmax(0,1fr) auto!important;padding:10px 11px!important;border-radius:12px!important;min-height:52px!important}
   .topbar-left{min-width:0}
   .topbar-right{grid-column:2;grid-row:1;align-self:center}
   .giq-logo{display:none!important}
   .gr-mark{width:44px!important;height:44px!important;border-radius:10px!important}
   .gr-word strong{font-size:var(--fs-data)!important;letter-spacing:.12em!important}
   .gr-word small{display:none!important}
-  .brand-meta{font-size:var(--fs-data)!important;margin-top:4px!important}
   .global-course-bar{top:4px!important;padding:9px 10px!important;border-radius:11px!important}
   .card,.hero,.chart-card,.dialog-card,.auth-card,.direction-card,.tendency-card,.hole-card{border-radius:12px!important}
   .hero{padding:18px!important}
@@ -1285,7 +1296,7 @@ body::after{
   letter-spacing:.06em!important;
   text-transform:uppercase;
 }
-.eyebrow,.brand-meta,.metric-label,.nav-item small{
+.eyebrow,.metric-label,.nav-item small{
   letter-spacing:.16em!important;
   text-transform:uppercase;
 }
@@ -1561,7 +1572,7 @@ body::before,body::after{opacity:0!important}
   font-family:var(--font-display)!important;
   letter-spacing:.04em!important;
 }
-.eyebrow,.brand-meta,.metric-label,.nav-item small,.gr-word small,
+.eyebrow,.metric-label,.nav-item small,.gr-word small,
 .global-course-label .eyebrow,.section-head .eyebrow{
   font-family:var(--font-stencil)!important;
   font-weight:600!important;
@@ -1706,7 +1717,7 @@ body::before,body::after{opacity:0!important}
 .gr-mission-title,.gr-event-name,.brand-title,.auth-logo,.gr-word strong,
 .metric,.score-big,.gr-eagle-spotlight-name,.gr-eagle-spotlight-count,
 .gr-eagle-total,.gr-birdie-total,.gr-standings-pts{font-size:var(--fs-title)!important;font-family:var(--font-display)!important;font-weight:600!important}
-.eyebrow,.brand-meta,.metric-label,.gr-standings-title,.gr-war-standings-label,
+.eyebrow,.metric-label,.gr-standings-title,.gr-war-standings-label,
 .gr-eagle-spotlight-label,.gr-eagle-board-label,.gr-hq-mode-tag{font-size:var(--fs-subtitle)!important;font-family:var(--font-stencil)!important}
 .button,.game-key-group strong,.gr-platoon-subtab,.key strong,.course-stat strong,.pregame-stat strong{font-size:var(--fs-subtitle)!important;font-family:var(--font-body)!important}
 .muted,small,.game-key-pill,.course-stat span,.course-stat-row .row-label,.pregame-course-meta,
@@ -1765,7 +1776,6 @@ body::before,body::after{opacity:0!important}
     <header class="topbar">
       <div class="topbar-left">
         <div class="gr-brand" aria-label="Golf Recon"><div class="gr-mark"><span class="gr-cross">GR</span><span class="gr-flag">⌖</span></div><div class="gr-word"><strong>GOLF RECON</strong><small>SCOUT · PLAN · PLAY · IMPROVE</small></div></div>
-        <div class="brand-meta"><span>V16.4</span><span id="syncPill" class="sync-pill"><span class="sync-dot"></span><span id="syncText">Syncing</span></span></div>
       </div>
 
       <div class="giq-logo" aria-label="GR">
@@ -1787,6 +1797,7 @@ body::before,body::after{opacity:0!important}
       </div>
     </header>
 
+    <div id="syncPill" role="status" aria-live="polite"><span id="syncText">Syncing</span></div>
     <div class="global-course-bar">
       <div class="global-course-label">
         <span class="eyebrow">COURSE</span>
@@ -2325,6 +2336,11 @@ function applyParsedDirectionsToRound(r,parsed){
     const nums=cc?.holeNumbers||Array.from({length:r.holes||hd.length},(_,i)=>i+1);
     const fwDirs=nums.map(n=>holeDirection(hd.find(h=>Number(h.hole)===Number(n)),'fairway'));
     const girDirs=nums.map(n=>holeDirection(hd.find(h=>Number(h.hole)===Number(n)),'gir'));
+    r.recordedShots??={};
+    for(const type of ['fairway','gir']){
+      const marks=nums.map(n=>holeDirection(hd.find(h=>Number(h.hole)===Number(n)),type,true));
+      r.recordedShots[type]=fillBlankArray(r.recordedShots[type],marks);
+    }
     const nextFw=fillBlankArray(r.fairwayDirections,fwDirs);
     const nextGir=fillBlankArray(r.girDirections,girDirs);
     if(JSON.stringify(nextFw)!==JSON.stringify(r.fairwayDirections||[])){r.fairwayDirections=nextFw;changed=true}
@@ -2500,7 +2516,10 @@ function holeMemory(courseId){
   const c=course(courseId), rounds=roundsFor(courseId);
   if(!c?.pars?.length || c.pars.some(p=>!Number.isFinite(p)))return [];
   return c.pars.map((par,i)=>{
-    const vals=rounds.map(r=>({score:r.scores[i],fw:r.fairways?.[i],gir:r.gir?.[i],putts:r.putts?.[i],chips:r.chips?.[i]})).filter(x=>x.score!=null);
+    const vals=rounds.filter(r=>Number(r.scores?.[i])>0).map(r=>({
+      date:r.date,score:r.scores[i],fw:r.fairways?.[i],gir:r.gir?.[i],putts:r.putts?.[i],chips:r.chips?.[i],
+      fairway:historyShot(r,i,'fairway'),green:historyShot(r,i,'gir')
+    }));
     if(!vals.length) return null;
     const scores=vals.map(v=>v.score), over=scores.map(s=>s-par), avgScore=avg(scores);
     const doubleRate=Math.round(100*over.filter(x=>x>=2).length/scores.length);
@@ -2513,7 +2532,7 @@ function holeMemory(courseId){
     const bogeyPlusRate=Math.round(100*over.filter(x=>x>=1).length/scores.length);
     return {
       hole:c.holeNumbers?.[i]??i+1,par,played:scores.length,avgScore,stdev:stddev(scores),
-      best:Math.min(...scores),worst:Math.max(...scores),recent:scores,
+      best:Math.min(...scores),worst:Math.max(...scores),recent:scores,history:vals.slice(0,8).reverse(),
       fw:pct(fwVals),gir:pct(girVals),putts:avg(vals.map(v=>v.putts).filter(v=>v!=null)),
       doubleRate,birdieRate,bogeyPlusRate,risk,strategy,fwDir,girDir
     };
@@ -2652,11 +2671,12 @@ async function setGlobalCourse(id){
 
 
 function holeLastRound(courseId,holeNumber){
-  const c=course(courseId), r=roundsFor(courseId)[0];
-  if(!r)return null;
+  const c=course(courseId);
+  if(!c)return null;
   const nums=c.holeNumbers||c.pars.map((_,j)=>j+1);
-  const i=nums.indexOf(holeNumber);
-  if(i<0)return null;
+  const i=nums.map(Number).indexOf(Number(holeNumber));
+  const r=roundsFor(courseId).find(row=>Number(row.scores?.[i])>0);
+  if(!r)return null;
   return {score:r.scores?.[i]??null,fw:r.fairways?.[i]??null,gir:r.gir?.[i]??null,putts:r.putts?.[i]??null};
 }
 function usefulHoleInsight(h){
@@ -2707,18 +2727,47 @@ function holePlayCall(h){
   if(h.doubleRate>=30)meta.push(`${h.doubleRate}% doubles`);
   return {line:bits.join(' · '),meta:meta.join(' · ')};
 }
+// Keep the reported arrow distinct from the historical short-miss fallback used in trends.
+function historyShot(r,i,type){
+  const fairway=type==='fairway';
+  const flag=binaryStatValue((fairway?r.fairways:r.gir)?.[i]);
+  const reported=r.recordedShots?.[type]?.[i];
+  if(reported)return reported;
+  const dir=normalizeDirection((fairway?r.fairwayDirections:r.girDirections)?.[i]);
+  if(flag===1)return 'hit';
+  if(dir==='short'&&flag===0)return 'miss';
+  return dir||(flag===0?'miss':null);
+}
+function historyMark(dir){
+  const label=({hit:'Hit',miss:'Miss, direction unknown',left:'Left',right:'Right',long:'Long',short:'Short'})[dir]||'No data';
+  const mark=dir==='miss'?'×':directionMark(dir);
+  return `<span class="shot-mark ${dir==='hit'?'shot-hit':!dir?'shot-empty':''}" role="img" aria-label="${label}" title="${label}">${mark}</span>`;
+}
+function holeHistoryHtml(h){
+  const rounds=h?.history||[];
+  if(!rounds.length)return '<div class="muted">No scored history on this hole yet.</div>';
+  const dates=rounds.map(r=>{
+    const full=String(r.date||'').slice(0,10);
+    const parts=full.split('-');
+    const date=parts.length===3?Number(parts[1])+'/'+Number(parts[2]):'—';
+    return `<th scope="col" title="${safeText(full)}" aria-label="${safeText(full)}">${date}</th>`;
+  });
+  const row=(name,render)=>`<tr><th scope="row">${name}</th>${rounds.map(r=>`<td>${render(r)}</td>`).join('')}</tr>`;
+  return `<div class="hole-history-title"><div class="eyebrow">Recent rounds</div><small>Latest on right →</small></div>
+    <div class="hole-history-scroll"><table class="hole-history" dir="ltr" style="min-width:${57+rounds.length*34}px" aria-label="Hole history, oldest to newest">
+    <thead><tr><th scope="col">Date</th>${dates.join('')}</tr></thead><tbody>
+    ${row('Score',r=>`<span class="hole-recent-pip ${scoreClass(r.score,h.par)}">${safeText(String(r.score))}</span>`)}
+    ${row('Putts',r=>safeText(String(r.putts??'—')))}
+    ${h.par===3?'':row('Fairway',r=>historyMark(r.fairway))}
+    ${row('Green',r=>historyMark(r.green))}
+    </tbody></table></div>
+    <div class="hole-history-key">✓ Hit · ← Left · → Right · ↑ Long · ↓ Short · × Miss · — No data</div>`;
+}
 /** Shared Hole Preview / Hole Insights stats panel. */
 function holePreviewStatsHtml(c,hole,h,last,{showDirections=true,yardageText=''}={}){
   const over=(h&&Number.isFinite(h.avgScore)&&Number.isFinite(h.par))?h.avgScore-h.par:null;
   const call=holePlayCall(h);
   const stat=(label,value,cls='')=>`<div class="hole-stat ${cls}"><strong>${value}</strong><span>${label}</span></div>`;
-  const recent=(h?.recent||[]).slice(0,8);
-  const recentHtml=recent.length
-    ?`<div class="hole-recent-strip" aria-label="Recent scores">${recent.map(s=>{
-        const cls=scoreClass(s,h.par);
-        return `<span class="hole-recent-pip ${cls}" title="Newer scores on the left">${s}</span>`;
-      }).join('')}</div>`
-    :`<div class="muted" style="font-size:var(--fs-data)">No scored history on this hole yet.</div>`;
   const dirGrid=showDirections?`<div class="hole-dir-grid">
       ${h?.par===3?'':directionGraphic('Off the tee',h?.fwDir,false,{compact:true,emptyHint:'Import a scorecard with fairway arrows to unlock tee miss trends.'})}
       ${directionGraphic('Approach',h?.girDir,true,{compact:true,emptyHint:'Import a scorecard with GIR arrows to unlock green miss trends.'})}
@@ -2746,8 +2795,7 @@ function holePreviewStatsHtml(c,hole,h,last,{showDirections=true,yardageText=''}
       </div>
       ${dirGrid}
       <div class="hole-preview-block">
-        <div class="eyebrow">RECENT SCORES</div>
-        ${recentHtml}
+        ${holeHistoryHtml(h)}
       </div>
       <div class="preview-read-card"><div class="eyebrow">RECON READ</div><p>${safeText(holeReconRead(h))}</p></div>
     </div>`;
@@ -5393,11 +5441,15 @@ function normalizeDirection(v){
   )return 'short';
   return null;
 }
-function holeDirection(h,type){
+function holeDirection(h,type,reportOnly=false){
   const keys=type==='fairway'
     ?['fairway_direction','fairway_miss_direction','fh_direction','fairway_result_direction']
     :['gir_direction','gir_miss_direction','green_direction','gir_result_direction'];
-  for(const k of keys){const d=normalizeDirection(h?.[k]);if(d)return d}
+  for(const k of keys){
+    const raw=h?.[k], d=normalizeDirection(raw);
+    if(reportOnly&&d==='short'&&!/short|^s$|↓/i.test(String(raw).trim()))return 'miss';
+    if(d)return d;
+  }
   return null;
 }
 function distributionFromHoles(holes,type){
@@ -6741,7 +6793,7 @@ initializeAuth();
   <script src="platoon-recap-shared.js?v=253"></script>
   <script src="platoon-mission-core.js?v=303"></script>
   <script src="platoon-hq-records.js?v=245"></script>
-  <script src="platoons-v15-real.js?v=302"></script>
+  <script src="platoons-v15-real.js?v=303"></script>
   <script src="mytime-masters-2026-seed.js?v=2"></script>
   <script src="dev-mobile-pregame-form-core.js?v=301"></script>
   <script src="dev-v15.5-results.js?v=302"></script>
