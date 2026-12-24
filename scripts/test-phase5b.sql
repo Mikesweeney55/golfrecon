@@ -4,6 +4,7 @@ reset role;
 create table public.golfiq_putting_details(user_id uuid,import_id uuid,round_date date,
  source_key text unique,hole int,putts int,distance numeric,sg numeric,course_id text,updated_at timestamptz);
 \ir ../supabase/rounds-v9.sql
+grant select on public.golfiq_putting_details to service_role;
 set role service_role;
 do $$
 declare

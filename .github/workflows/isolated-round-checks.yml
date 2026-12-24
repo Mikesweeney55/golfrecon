@@ -30,6 +30,31 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -X -h 127.0.0.1 -U postgres -d golfrecon_disposable -f scripts/test-phase5b.sql
+      - name: Race identical requests from two PostgreSQL connections
+        env:
+          PGPASSWORD: test-only
+          PGUSER: postgres
+          PGHOST: 127.0.0.1
+          PGDATABASE: golfrecon_disposable
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/race.sql" <<'SQL'
+          begin;
+          set local role service_role;
+          select public.gr_write_round_v9('00000000-0000-4000-8000-000000000099',null,null,
+            '{"user_id":"00000000-0000-4000-8000-000000000099","source_key":"personal:race","played_on":"2099-04-01","course_id":"blue","holes":18,"gross":72,"scores":[4,4]}',
+            'personal','{"putting_rows":[{"hole":1,"putts":2,"distance":12,"sg":0}]}',false)->>'id';
+          select pg_sleep(1);
+          commit;
+          SQL
+          psql -XqAt -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/race.sql" > "$RUNNER_TEMP/one" &
+          first=$!
+          psql -XqAt -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/race.sql" > "$RUNNER_TEMP/two"
+          wait "$first"
+          cmp "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
+          for table in golfiq_rounds golfiq_round_imports golfiq_putting_details; do
+            test "$(psql -XAt -v ON_ERROR_STOP=1 -c "select count(*) from public.$table where user_id='00000000-0000-4000-8000-000000000099'")" = 1
+          done
       - name: Verify synthetic backup and restore in a second empty database
         env:
           PGPASSWORD: test-only
