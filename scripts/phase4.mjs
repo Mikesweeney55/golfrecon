@@ -20,7 +20,7 @@ function fixture(n){
   const color=n===12?'Green':'Blue',name='Calusa Country Club — '+color,id='calusa-country-club-'+color.toLowerCase()+'-iii-'+n+'-holes';
   const holes=Array.from({length:n},(_,i)=>({hole:i+1,score:4,par:4}));
   const seed={date:'2026-12-20',member_id:'m',fingerprint:'test',course_id:id,course_name:name,holes,gross:n*4};
-  const tables={golfiq_courses:[{id,name,base_name:name,hole_numbers:holes.map(h=>h.hole),par:n*4}],golfiq_rounds:[],golfrecon_platoon_members:[{user_id:'u',client_key:'m',platoon_id:'p',status:'active'}]};
+  const tables={golfrecon_missions:[],golfiq_courses:[{id,name,base_name:name,hole_numbers:holes.map(h=>h.hole),par:n*4}],golfiq_rounds:[],golfrecon_platoon_members:[{user_id:'u',client_key:'m',platoon_id:'p',status:'active'}]};
   const rows=tables.golfiq_rounds;
   const db={
     from(table){
@@ -28,7 +28,7 @@ function fixture(n){
       return {select(){return this},eq(k,v){data=data.filter(r=>r[k]===v);return this},maybeSingle(){return {data:data[0]}},limit(n){return {data:data.slice(0,n)}},then(resolve){resolve({data})},upsert(row){data.push(row);return {}}};
     },
     rpc(name,args){
-      assert.equal(name,'gr_write_round');
+      assert.equal(name,'gr_write_round_v9');
       const old=rows.find(r=>r.id===args.target_id);
       const data={...args.proposed,id:old?.id??'r'+rows.length,import_id:old?.import_id??'i'+rows.length,updated_at:(old?.updated_at||0)+1};
       if(old)rows[rows.indexOf(old)]=data;else rows.push(data);
