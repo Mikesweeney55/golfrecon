@@ -239,7 +239,7 @@ def case(browser, admin, html, n, first):
     assert current['putts'] == [2]*n and current['source_key'].startswith('mission:')
     rejected('PLATOON_STALE', lambda: call(b, 'save_state', snapshot=old))
     assert len(call(b, 'bootstrap')['platoon']['missions']) == 1
-    rejected('Possible duplicate or archived round' if n == 18 else 'Round already present', save)
+    rejected('Possible duplicate or archived round', save)
     parsed['round']['holes_detail'][0]['score'] = 5
     parsed['round']['holes_detail'][1]['score'] = 3
     rejected('conflicting score', lambda: call(b, 'backfill', round_id=current['id'], parsed=parsed))

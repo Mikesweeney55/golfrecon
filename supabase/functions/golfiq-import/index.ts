@@ -480,7 +480,8 @@ async function ensureCoreCourse(supabase, r) {
   if (explicitId) {
     const { data } = await supabase.from("golfiq_courses").select("*").eq("id", explicitId).maybeSingle();
     const explicitHoles = Array.isArray(data?.hole_numbers) ? data.hole_numbers.length : 0;
-    if (data && (!missionImportEarly || explicitHoles >= 18)) return data;
+    if (data && (!missionImportEarly || explicitHoles===12 || explicitHoles===18)) return data;
+    if(missionImportEarly&&/-12-holes$/.test(explicitId))throw Error("Check the assigned 12-hole course before importing.");
   }
   const incoming = String(r.course_name || "").trim();
   const tee = String(r.tees || "").trim();
@@ -835,7 +836,8 @@ async function createPersonalRound(supabase, imp, userId, requestId, separate) {
   const c = await ensureCoreCourse(supabase, r);
   const hd = (r.holes_detail || []).slice().sort((a, b)=>Number(a.hole) - Number(b.hole));
   const missionImport = /mission/i.test(String(r.source_app || r.source || "")) || !!(r.mission_fingerprint || r.missionFingerprint);
-  const holes = missionImport ? 18 : (Number(r.holes) || hd.length || Number(c.hole_numbers?.length) || 18);
+  const holes = missionImport ? (c.hole_numbers?.length===12?12:18) : (Number(r.holes) || hd.length || Number(c.hole_numbers?.length) || 18);
+  if(holes===12&&(hd.length>12||hd.some(h=>Number(h.hole)>12)))throw Error("Review scores beyond the assigned course length.");
   const arr = (key)=>intArrOrNulls(Array.from({
       length: holes
     }, (_, i)=>{
@@ -1327,6 +1329,7 @@ ${transcript}`;
       };
       const incomingRound=parsed.round;
       validateIndividual(incomingRound);
+      if(target.holes===12&&incomingRound.holes_detail?.some(h=>Number(h.hole)>12))throw Error("Review scores beyond the assigned course length.");
       if(incomingRound.date&&incomingRound.date!==target.played_on)throw Error("Review the date before adding to this round.");
       if(incomingRound.course_id&&incomingRound.course_id!==target.course_id)throw Error("Review the course before adding to this round.");
       let mergedParsed=parsed;

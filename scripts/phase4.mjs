@@ -92,3 +92,9 @@ test('partial Blue scorecard keeps all 18 positions',async()=>{
   assert.equal(rows[0].scores.length,18);
   assert.ok(rows[0].scores.slice(12).every(x=>x===null));
 });
+test('explicit 12-hole assignment rejects excess scores before a write',async()=>{
+  const {seed,mission,rows}=fixture(12);
+  seed.holes.push({hole:13,score:4});
+  assert.match((await mission()).errors.join(' '),/beyond the assigned/);
+  assert.equal(rows.length,0);
+});

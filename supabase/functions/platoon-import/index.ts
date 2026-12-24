@@ -868,7 +868,8 @@ async function ensureMissionCourse(supabase:any,seed:any,mission:any){
   if(courseId){
     const {data}=await supabase.from("golfiq_courses").select("*").eq("id",courseId).maybeSingle();
     const dataHoles=Array.isArray(data?.hole_numbers)?data.hole_numbers.length:0;
-    if(data&&dataHoles>=18)return data;
+    if(data&&(dataHoles===12||dataHoles===18))return data;
+    if(/-12-holes$/.test(courseId))throw Error("Check the assigned 12-hole course before importing.");
   }
   const name=cleanParsedCourseName(seed?.course_name)||cleanParsedCourseName(mission?.locationName)||"Mission Course";
   const {data:courses,error}=await supabase.from("golfiq_courses").select("id,name,base_name,par,hole_numbers,tees");
@@ -960,7 +961,7 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
       const net=total(seed.net);
       const holeRows=Array.isArray(seed.holes)?seed.holes:[];
       // Numbered rows may be sparse or out of order. Never reuse one by position.
-      const holes=18;
+      let holes=18;
       const numbered=holeRows.some((h:any)=>!!text(h?.hole));
       if(numbered&&(new Set(holeRows.map((h:any)=>Number(h.hole))).size!==holeRows.length||
         holeRows.some((h:any)=>!Number.isInteger(Number(h.hole))||Number(h.hole)<1||Number(h.hole)>holes))){
@@ -984,6 +985,12 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
           .select("*").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
         if(exErr)throw exErr;
         const course=await ensureMissionCourse(supabase,seed,mission);
+        if(course.hole_numbers?.length===12){
+          if(holeRows.length>12||holeRows.some((h:any)=>Number(h?.hole)>12))
+            throw Error("Review scores beyond the assigned course length.");
+          holes=12;
+          seedScores.length=holes;
+        }
         const contribution:any={
           user_id:member.user_id,source_key:sourceKey,played_on:playedOn,course_id:course.id,
           gross,net,holes,scores:seedScores,

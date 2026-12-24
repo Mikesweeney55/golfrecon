@@ -5984,7 +5984,7 @@ function findCourseForImport(r){
   if(!clubKey)return null;
   const tee=teeIdentityKey(expanded.tees||r.tees);
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
-  const wantHoles=missionImport?18:(Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null);
+  const wantHoles=missionImport?missionRoundHoleCount(r):(Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null);
   const sameClub=(db.courses||[]).filter(c=>{
     if(!c)return false;
     if(clubIdentityKey(c.baseName||c.name)!==clubKey)return false;
@@ -6028,7 +6028,7 @@ function createCourseFromImport(r){
   // Default to 18 when the scorecard shell is missing — still keep the course in the dropdown.
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
   // Mission rounds follow the 18-hole course. Other imports keep the scorecard length.
-  const holes=missionImport?18:(Number(r.holes)||hd.length||18);
+  const holes=missionImport?missionRoundHoleCount(r):(Number(r.holes)||hd.length||18);
   if(!r.course_name)return null;
   if(typeof window.grCleanCourseName==='function')r={...r,course_name:window.grCleanCourseName(r.course_name)};
   const expanded=expandTeeOnlyCourseName(r.course_name,r.tees);
@@ -6067,6 +6067,7 @@ function createCourseFromImport(r){
 }
 function resolveCourseForImport(r){
   if(window.grResultsOnly?.(r))return null;
+  if(r.course_id&&course(r.course_id)?.holeNumbers?.length===12)return course(r.course_id);
   return ensureCalusaCourseForImport(r) || findCourseForImport(r) || createCourseFromImport(r);
 }
 function importSignature(r){
@@ -6167,6 +6168,9 @@ function fillBlankArray(dst,src){
 function missionRoundHoleCount(seedOrRound){
   const explicit=Number(seedOrRound?.holes_count||seedOrRound?.course_holes);
   if(explicit===9)return 9;
+  const selected=seedOrRound?.course_id||seedOrRound?.courseId;
+  if(explicit===12||/-12-holes$/.test(selected||'')||
+      (selected&&typeof course==='function'&&course(selected)?.holeNumbers?.length===12))return 12;
   const holeRows=Array.isArray(seedOrRound?.holes)?seedOrRound.holes
     :(Array.isArray(seedOrRound?.holes_detail)?seedOrRound.holes_detail:[]);
   const maxHole=holeRows.reduce((n,h)=>Math.max(n,Number(h?.hole)||0),0);
@@ -6226,7 +6230,7 @@ function eighteenHoleCourseForMissionRound(r){
   return created;
 }
 function bindMissionRoundToEighteenHoleCourse(r){
-  if(!r||!missionishRound(r))return false;
+  if(!r||!missionishRound(r)||Number(r.holes)===12)return false;
   if(Number(r.holes)!==18&&missionRoundHoleCount({holes:(r.scores||[]).map((score,i)=>({hole:i+1,score}))})!==18)return false;
   const next=eighteenHoleCourseForMissionRound(r);
   if(!next||String(next.id)===String(r.courseId))return false;
@@ -6273,7 +6277,7 @@ function repairMissionRoundHoleCounts(){
   let changed=0;
   for(const r of (db.rounds||[])){
     if(!r||!missionishRound(r))continue;
-    const want=missionRoundHoleCount({holes:r.scores?.map((score,i)=>({hole:i+1,score}))});
+    const want=missionRoundHoleCount({...r,holes_count:r.holes===12?12:null});
     if(want===18&&(Number(r.holes)!==18||(r.scores||[]).length<18)){
       padRoundHoleArrays(r,18);
       changed++;
@@ -6285,7 +6289,7 @@ function repairMissionRoundHoleCounts(){
 }
 function missionSeedToParsed(seed){
   const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
-  const holes=missionRoundHoleCount({holes:holeRows,gross:seed?.gross});
+  const holes=missionRoundHoleCount(seed);
   return {
     confidence:seed?.limited?0.55:1,
     round:{
@@ -6375,6 +6379,7 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
     // Always map holes 1-18. A front-nine shell must not clip the back nine.
     const hd=fakeParsed.round.holes_detail||[];
     const holes=missionRoundHoleCount({holes:hd,gross:seed?.gross,holes_count:fakeParsed.round.holes});
+    if(holes===12&&(existing.scores||[]).slice(12).some(v=>v!=null))return {claimed:false,skipped:"length"};
     padRoundHoleArrays(existing,holes);
     bindMissionRoundToEighteenHoleCourse(existing);
     const arr=(key)=>Array.from({length:holes},(_,i)=>{
@@ -6488,7 +6493,7 @@ function mergeImportedRound(parsed, importId){
 
   const hd=r.holes_detail||[];
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
-  const holes=missionImport?18:(r.holes || hd.length || c.holeNumbers?.length || 18);
+  const holes=missionImport?missionRoundHoleCount(r):(r.holes || hd.length || c.holeNumbers?.length || 18);
   const arr=(key)=>Array.from({length:holes},(_,i)=>{
     const holeNo=missionImport?(i+1):Number(c.holeNumbers?.[i]??i+1);
     const h=hd.find(x=>Number(x.hole)===holeNo) || (missionImport?null:hd[i]);
