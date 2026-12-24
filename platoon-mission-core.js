@@ -147,11 +147,7 @@ function dedupeOfficialResults(rows,p=null){
   return [...map.values()];
 }
 
-/**
- * Outing identity — one physical golf outing = one Mission.
- * Key = played_on date + canonical official-results fingerprint.
- * Persisted as [[GR_OUTING:…]] in notes so bootstrap round-trips without a new column.
- */
+// Compatibility fingerprint for untagged historical records only.
 function computeOutingKey(date,results){
   const fp=resultsFingerprint(results||[]);
   if(!date||!fp)return '';
@@ -164,9 +160,19 @@ function outingKeyOf(m){
   if(tagged?.[1])return tagged[1];
   return computeOutingKey(m.date,m.results||[]);
 }
+function scopeOf(m){
+  return JSON.stringify([m.date,String(m.courseId||m.locationName||'').trim().toLowerCase(),
+    String(m.teeTime||'').slice(0,5),warIdFromNotes(m.notes)]);
+}
+function groupKey(m){
+  const key=outingKeyOf(m);
+  if(!key||key.startsWith('v2:'))return key;
+  return JSON.stringify([scopeOf(m),key]);
+}
+function newOutingKey(id){return 'v2:'+encodeURIComponent(String(id))}
 function stampOutingKey(m){
   if(!m||m.type==='war')return m;
-  const key=computeOutingKey(m.date,m.results||[])||outingKeyOf(m);
+  const key=outingKeyOf(m);
   if(!key)return m;
   m.outing_key=key;
   m.notes=writeTag(String(m.notes||''),'GR_OUTING',key);
@@ -185,6 +191,7 @@ function syncLeaguePointsNotes(m){
   return m;
 }
 function hydrateMissionControlFields(m){
+  if(m&&m.type!=='war'&&resultsOnly(m)&&!String(m.notes||'').includes('[[GR_RESULTS_ONLY]]'))m.notes=(m.notes||'')+'\n[[GR_RESULTS_ONLY]]';
   if(!m||m.type==='war')return m;
   if(/\[\[GR_LEAGUE:0\]\]/.test(String(m.notes||'')))m.league_points=false;
   else if(m.league_points==null)m.league_points=true;
@@ -245,7 +252,7 @@ function normalizePlatoonMissions(p){
     if(m.results.length!==beforeCount)repairedRows+=Math.max(0,beforeCount-m.results.length);
     stampOutingKey(m);
     syncLeaguePointsNotes(m);
-    const key=outingKeyOf(m);
+    const key=groupKey(m);
     if(!key){
       missionNotes.push({id:m.id,title:m.title,date:m.date,cup:countsForLeaguePoints(m),role:'keeper',note:'no-outing-key'});
       continue;
@@ -288,7 +295,7 @@ function uniqueCupMissions(p){
   const seen=new Set();
   const out=[];
   for(const m of complete){
-    const key=outingKeyOf(m)||computeOutingKey(m.date,dedupeOfficialResults(m.results||[],p));
+    const key=groupKey(m);
     if(key){
       if(seen.has(key))continue;
       seen.add(key);
@@ -400,6 +407,8 @@ function countsForLeaguePoints(m){
 function upsertMission(p,mission){
   if(!p||!mission?.id)return {ok:false,error:'Mission payload missing.'};
   p.missions=Array.isArray(p.missions)?p.missions:[];
+  const previous=p.missions.find(m=>String(m.id)===String(mission.id));
+  if(previous&&outingKeyOf(previous))mission.outing_key=outingKeyOf(previous);
   hydrateMissionControlFields(mission);
   if(mission.status==='completed'&&Array.isArray(mission.results)&&mission.results.length){
     mission.results=dedupeOfficialResults(mission.results,p);
@@ -407,9 +416,15 @@ function upsertMission(p,mission){
   }
   syncLeaguePointsNotes(mission);
   // Same outing_key → update the keeper instead of inserting a twin.
-  const outing=outingKeyOf(mission);
+  const outing=groupKey(mission);
+  if(!previous && outing && !outing.startsWith('v2:') && mission.status==='completed'){
+    const possible=p.missions.filter(m=>m.type!=='war'&&m.status==='completed'&&scopeOf(m)===scopeOf(mission));
+    if(possible.length && (possible.length!==1 || groupKey(possible[0])!==outing)){
+      return {ok:false,needsReview:true,error:'Select the existing Mission or confirm a separate outing.'};
+    }
+  }
   if(outing){
-    const twinIdx=p.missions.findIndex(m=>m&&String(m.id)!==String(mission.id)&&outingKeyOf(m)===outing);
+    const twinIdx=p.missions.findIndex(m=>m&&String(m.id)!==String(mission.id)&&groupKey(m)===outing);
     if(twinIdx>=0){
       const keeper=p.missions[twinIdx];
       mergeMissionTwinIntoKeeper(keeper,mission);
@@ -466,6 +481,9 @@ function setOfficialResults(mission,rows,{markCompleted=true,platoon=null}={}){
     return row;
   });
   mission.results=dedupeOfficialResults(normalized,platoon);
+  if(!mission.outing_key && !prev.length && mission.id && !String(mission.notes||'').includes('[[GR_OUTING:')){
+    mission.outing_key=newOutingKey(mission.id);
+  }
   if(markCompleted)mission.status='completed';
   stampOutingKey(mission);
   syncLeaguePointsNotes(mission);
@@ -607,8 +625,21 @@ function repairDoubledMissionTotals(mission,{fixFormat=true}={}){
  * limited personal Round (gross/net) so the signed-in member can open Rounds and
  * fill hole detail later — never seed absurd totals (≥120 with no holes).
  */
+function resultsOnly(m){
+  if(!m)return false;
+  return m.results_only===true||m.result_scope==='results_only'||m.type==='war'||
+    m.id==='mission-2026-mytime-masters'||m.mission_id==='mission-2026-mytime-masters'||
+    /\[\[GR_(?:RESULTS_ONLY\]\]|SEED:mytime-masters-2026:)/i.test(m.notes||m.rules_notes||'')||
+    /\b(?:multi|[2-9]|\d{2,})[ -]rounds?\s+(?:results|totals|aggregate|standings)\b/i.test(m.format||'');
+}
+window.grResultsOnly=resultsOnly;
 function attachScorecardSeeds(mission,p){
   if(!mission||!Array.isArray(mission.results))return mission;
+  // This legacy battle records a four-round plaque, with no individual scorecards.
+  if(resultsOnly(mission)){
+    for(const row of mission.results)if(row?.scorecard_seed)delete row.scorecard_seed;
+    return mission;
+  }
   if(mission.type==='war'||mission.status==='cancelled')return mission;
   for(const r of mission.results){
     const member=r.hole_detail_canonical_id
@@ -632,6 +663,7 @@ function attachScorecardSeeds(mission,p){
       member_id:member.id,
       member_name:(typeof window.grMemberLabel==='function'?window.grMemberLabel(member):null)||member.name||r.player_name,
       mission_id:mission.id,
+      result_scope:mission.courseId||String(mission.notes||'').includes('[[GR_SINGLE_ROUND]]')?'single':undefined,
       mission_title:mission.title||mission.locationName||'Mission',
       date:mission.date||'',
       course_name:cleanCourse(mission.locationName||''),
@@ -704,11 +736,11 @@ function claimMissionScorecardsIntoPersonalDb(p,{currentMemberId=null,missionId=
   const seeds=[];
   const created=[];
   for(const m of (p?.missions||[])){
-    if(m?.type==='war')continue;
+    if(resultsOnly(m))continue;
     if(isCupDuplicateMission(m))continue;
     if(only.size&&!only.has(String(m.id)))continue;
     for(const r of (m.results||[])){
-      const seed=r.scorecard_seed;if(!seed?.fingerprint)continue;
+      const seed=r.scorecard_seed;if(!seed?.fingerprint||resultsOnly(seed))continue;
       if(String(seed.member_id)!==String(selfId))continue;
       const out=window.grMergeMissionSeedIntoPersonal(seed,r);
       if(out?.claimed||out?.merged){
@@ -735,6 +767,7 @@ function buildCompletedMissionFromImport(input){
   if(!results.length)return {ok:false,error:'Match at least one player before creating the Mission.'};
   const guestList=[...new Set((Array.isArray(input?.guests)?input.guests:[]).map(g=>String(g||'').trim()).filter(Boolean))];
   let notes=String(input?.notes||'');
+  if(resultsOnly(input))notes+='\n[[GR_RESULTS_ONLY]]';
   if(guestList.length&&!/\[\[GR_GUESTS:/.test(notes)){
     notes=`${notes}${notes?'\n':''}[[GR_GUESTS:${JSON.stringify(guestList)}]]`;
   }
@@ -757,6 +790,7 @@ function buildCompletedMissionFromImport(input){
   };
   const story=String(input?.recap_note||input?.notes||'').trim();
   if(story)mission.recap_note=story;
+  mission.outing_key=newOutingKey(mission.id);
   stampOutingKey(mission);
   syncLeaguePointsNotes(mission);
   return {ok:true,mission};

@@ -49,7 +49,7 @@ try{
 }catch{}
 
 const BLOCKED_PLATOON=new Set(['save_state','delete_mission']);
-const BLOCKED_IMPORT=new Set(['save','update','delete','backfill','save_swing_thoughts']);
+const BLOCKED_IMPORT=new Set(['save','update','delete','restore','backfill','save_swing_thoughts']);
 
 function ensureBanner(){
   let b=document.getElementById('grTestEnvBanner');

@@ -1,3 +1,4 @@
+import { persistRound } from "../_shared/round.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -645,8 +646,9 @@ async function readHqMetaColumn(supabase:any,platoonId:string){
 
 async function readPlatoonState(supabase:any,platoonId:string){
   const {data:p,error:pErr}=await supabase.from("golfrecon_platoons")
-    .select("id,name,motto,season_year,visibility,logo_data_url,created_by").eq("id",platoonId).single();
+    .select("id,name,motto,season_year,visibility,logo_data_url,created_by,sync_revision").eq("id",platoonId).single();
   if(pErr)throw pErr;
+  if(String(p.sync_revision).startsWith("busy:"))throw new Error("PLATOON_BUSY");
   const hq=await readHqMetaColumn(supabase,platoonId);
   const emailCol=await inviteEmailColumnSupported(supabase);
   const memberSelect=emailCol
@@ -674,7 +676,7 @@ async function readPlatoonState(supabase:any,platoonId:string){
   const hqProfiles=(hq.hqMeta&&typeof hq.hqMeta==="object"&&hq.hqMeta.rosterProfiles&&typeof hq.hqMeta.rosterProfiles==="object")
     ? hq.hqMeta.rosterProfiles:{};
   const state:any={
-    id:p.id,serverId:p.id,name:p.name,motto:p.motto||"",season:p.season_year,
+    id:p.id,serverId:p.id,syncRevision:p.sync_revision,name:p.name,motto:p.motto||"",season:p.season_year,
     visibility:p.visibility==="invite_only"?"Invite only":"Private",logoData:p.logo_data_url||"",
     chief:publicDisplayName(chief,hqProfiles)||chief?.display_name||"",coChief:co?.client_key||co?.id||"",
     members:(members||[]).map((m:any)=>{
@@ -710,6 +712,10 @@ async function readPlatoonState(supabase:any,platoonId:string){
     meta.rosterProfiles=rosterProfilesFromSnapshot(state);
     state.hqMeta=meta;
   }
+  const {data:check,error:checkErr}=await supabase.from("golfrecon_platoons")
+    .select("sync_revision").eq("id",platoonId).single();
+  if(checkErr)throw checkErr;
+  if(check.sync_revision!==p.sync_revision)throw new Error("PLATOON_BUSY");
   return state;
 }
 
@@ -765,15 +771,17 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
   const {data:members,error:mErr}=await supabase.from("golfrecon_platoon_members").select("id,client_key").eq("platoon_id",platoonId).eq("status","active");
   if(mErr)throw mErr;
   const memberIdByKey=new Map((members||[]).map((m:any)=>[m.client_key||m.id,m.id]));
-  const {data:existing,error:eErr}=await supabase.from("golfrecon_missions").select("id,client_key").eq("platoon_id",platoonId);
+  const {data:existing,error:eErr}=await supabase.from("golfrecon_missions").select("id,client_key,rules_notes,format").eq("platoon_id",platoonId);
   if(eErr)throw eErr;
   const byKey=new Map((existing||[]).filter((m:any)=>m.client_key).map((m:any)=>[m.client_key,m]));
-  const incomingKeys=new Set<string>();
   for(const mission of incoming){
     const clientKey=keyFor(mission?.id,`mission-${crypto.randomUUID()}`);
-    incomingKeys.add(clientKey);
     const found=byKey.get(clientKey);
     if(found&&!overwrite)continue;
+    if(mission.type!=='war'&&(resultsOnly(mission)||resultsOnly(found))){
+      if(!String(mission.notes||'').includes('[[GR_RESULTS_ONLY]]'))mission.notes=(mission.notes||'')+'\n[[GR_RESULTS_ONLY]]';
+      for(const row of mission.results||[])if(row)delete row.scorecard_seed;
+    }
     const row={
       platoon_id:platoonId,created_by:user.id,client_key:clientKey,title:text(mission?.title)||null,
       mission_type:["skirmish","battle","war"].includes(mission?.type)?mission.type:"battle",
@@ -800,31 +808,45 @@ async function upsertMissions(supabase:any,user:any,platoonId:string,snapshot:an
       if(dropErr)throw dropErr;
     }
   }
-  // Reconcile: Missions removed locally (e.g. twin outing collapsed) must leave the server too.
-  // Guard empty snapshots so a corrupt/partial save cannot wipe the season.
-  if(overwrite&&incomingKeys.size>0){
-    for(const ex of (existing||[])){
-      const k=text(ex?.client_key);
-      if(!k||incomingKeys.has(k))continue;
-      const {error:dErr}=await supabase.from("golfrecon_missions").delete().eq("id",ex.id).eq("platoon_id",platoonId);
-      if(dErr)throw dErr;
-    }
-  }
+  // A snapshot may predate another device's additions. Only deleteMission may
+  // remove a Mission. Omission is never an instruction to delete.
 }
 
-async function deleteMission(supabase:any,user:any,clientKey:any){
+// A conditional update admits one writer. Fail closed after a crashed worker.
+// An operator must verify interrupted writes before clearing a stranded token.
+async function withRevision(db:any,id:string,expected:string,work:()=>Promise<any>){
+  if(!expected||typeof expected!=="string"||expected.startsWith("busy:"))throw new Error("PLATOON_STALE");
+  async function swap(before:string,after:string){
+    const {data,error}=await db.from("golfrecon_platoons").update({sync_revision:after})
+      .eq("id",id).eq("sync_revision",before).select("id").maybeSingle();
+    if(error)throw error;
+    if(!data)throw new Error("PLATOON_STALE");
+  }
+  const lock="busy:"+crypto.randomUUID();
+  const next=crypto.randomUUID();
+  await swap(expected,lock);
+  let value;
+  try{value=await work()}
+  finally{await swap(lock,next)}
+  const platoon=await readPlatoonState(db,id);
+  if(platoon.syncRevision!==next)throw new Error("PLATOON_STALE");
+  return {platoon,personalRounds:value};
+}
+
+async function deleteMission(supabase:any,user:any,clientKey:any,revision:string){
   const membership=await activeMembership(supabase,user.id);
   if(!membership)throw new Error("PLATOON_ADMIN_REQUIRED");
   if(!["chief","co_chief"].includes(membership.role))throw new Error("PLATOON_ADMIN_REQUIRED");
-  const key=text(clientKey);if(!key)throw new Error("MISSION_ID_REQUIRED");
-  const {data:mission,error:mErr}=await supabase.from("golfrecon_missions")
-    .select("id").eq("platoon_id",membership.platoon_id).eq("client_key",key).maybeSingle();
-  if(mErr)throw mErr;
-  if(mission?.id){
-    const {error:dErr}=await supabase.from("golfrecon_missions").delete().eq("id",mission.id).eq("platoon_id",membership.platoon_id);
-    if(dErr)throw dErr;
-  }
-  return readPlatoonState(supabase,membership.platoon_id);
+  return withRevision(supabase,membership.platoon_id,revision,async()=>{
+    const key=text(clientKey);if(!key)throw new Error("MISSION_ID_REQUIRED");
+    const {data:mission,error:mErr}=await supabase.from("golfrecon_missions")
+      .select("id").eq("platoon_id",membership.platoon_id).eq("client_key",key).maybeSingle();
+    if(mErr)throw mErr;
+    if(mission?.id){
+      const {error:dErr}=await supabase.from("golfrecon_missions").delete().eq("id",mission.id).eq("platoon_id",membership.platoon_id);
+      if(dErr)throw dErr;
+    }
+  });
 }
 
 async function bootstrapState(supabase:any,user:any,snapshot:any){
@@ -846,7 +868,8 @@ async function ensureMissionCourse(supabase:any,seed:any,mission:any){
   if(courseId){
     const {data}=await supabase.from("golfiq_courses").select("*").eq("id",courseId).maybeSingle();
     const dataHoles=Array.isArray(data?.hole_numbers)?data.hole_numbers.length:0;
-    if(data&&dataHoles>=18)return data;
+    if(data&&(dataHoles===12||dataHoles===18))return data;
+    if(/-12-holes$/.test(courseId))throw Error("Check the assigned 12-hole course before importing.");
   }
   const name=cleanParsedCourseName(seed?.course_name)||cleanParsedCourseName(mission?.locationName)||"Mission Course";
   const {data:courses,error}=await supabase.from("golfiq_courses").select("id,name,base_name,par,hole_numbers,tees");
@@ -906,111 +929,99 @@ function roundHasAnyHoleScores(scores:any){
  * If the member already uploaded a personal round (same date + gross/net), link that
  * row instead of creating a second Mission totals shell.
  */
+function resultsOnly(m:any){
+  if(!m)return false;
+  return m.results_only===true||m.result_scope==='results_only'||m.type==='war'||
+    m.id==='mission-2026-mytime-masters'||m.mission_id==='mission-2026-mytime-masters'||
+    /\[\[GR_(?:RESULTS_ONLY\]\]|SEED:mytime-masters-2026:)/i.test(m.notes||m.rules_notes||'')||
+    /\b(?:multi|[2-9]|\d{2,})[ -]rounds?\s+(?:results|totals|aggregate|standings)\b/i.test(m.format||'');
+}
 async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:any){
   const {data:members,error}=await supabase.from("golfrecon_platoon_members")
     .select("id,user_id,client_key").eq("platoon_id",platoonId).eq("status","active");
   if(error)throw error;
   const byKey=new Map((members||[]).map((m:any)=>[String(m.client_key||m.id),m]));
+  const {data:stored,error:storedError}=await supabase.from("golfrecon_missions")
+    .select("client_key,rules_notes,format").eq("platoon_id",platoonId);
+  if(storedError)throw storedError;
+  const summaries=new Set((stored||[]).filter(resultsOnly).map((m:any)=>m.client_key));
   let saved=0,skipped=0,linked=0;
   const errors:string[]=[];
   for(const mission of (Array.isArray(snapshot?.missions)?snapshot.missions:[])){
+    if(mission?.type==="war"||(mission?.status&&mission.status!=="completed"))continue;
+    // Older browsers can still send scorecard seeds for this aggregate plaque.
+    if(resultsOnly(mission)||summaries.has(mission.id))continue;
     for(const r of (Array.isArray(mission?.results)?mission.results:[])){
       const seed=r?.scorecard_seed;
-      if(!seed?.fingerprint||!seed.member_id){skipped++;continue}
+      if(resultsOnly(seed)||resultsOnly(r)||!seed?.fingerprint||!seed.member_id){skipped++;continue}
       const member=byKey.get(String(seed.member_id));
       if(!member?.user_id){skipped++;continue}
-      const gross=Number.isFinite(Number(seed.gross))?Math.trunc(Number(seed.gross)):null;
-      const net=Number.isFinite(Number(seed.net))?Math.trunc(Number(seed.net)):null;
+      const total=(v:any)=>text(v)&&Number.isFinite(Number(v))?Math.trunc(Number(v)):null;
+      const gross=total(seed.gross);
+      const net=total(seed.net);
       const holeRows=Array.isArray(seed.holes)?seed.holes:[];
-      const hasHoleScores=holeRows.some((h:any)=>Number.isFinite(Number(h?.score)));
+      // Numbered rows may be sparse or out of order. Never reuse one by position.
+      let holes=18;
+      const numbered=holeRows.some((h:any)=>!!text(h?.hole));
+      if(numbered&&(new Set(holeRows.map((h:any)=>Number(h.hole))).size!==holeRows.length||
+        holeRows.some((h:any)=>!Number.isInteger(Number(h.hole))||Number(h.hole)<1||Number(h.hole)>holes))){
+        errors.push('Review repeated or invalid hole numbers.');continue;
+      }
+      const seedScores=Array.from({length:holes},(_,i)=>{
+        const h=numbered?holeRows.find((x:any)=>Number(x?.hole)===i+1):holeRows[i];
+        return total(h?.score);
+      });
+      const hasHoleScores=roundHasAnyHoleScores(seedScores);
       if(gross==null&&net==null&&!hasHoleScores){skipped++;continue}
+      if(!hasHoleScores&&!mission.courseId&&!String(mission.notes||'').includes('[[GR_SINGLE_ROUND]]')){
+        skipped++;continue;
+      }
       if(gross!=null&&gross>=120&&!hasHoleScores){skipped++;continue}
       const sourceKey=`mission:${seed.fingerprint}`;
       const playedOn=text(seed.date)||text(mission.date);
       if(!playedOn){skipped++;continue}
       try{
         const {data:existing,error:exErr}=await supabase.from("golfiq_rounds")
-          .select("id").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
+          .select("*").eq("user_id",member.user_id).eq("source_key",sourceKey).maybeSingle();
         if(exErr)throw exErr;
         const course=await ensureMissionCourse(supabase,seed,mission);
-        if(existing){
-          const {data:row}=await supabase.from("golfiq_rounds").select("id,scores,holes,course_id").eq("id",existing.id).maybeSingle();
-          const priorScores=Array.isArray(row?.scores)?row.scores:[];
-          const nextScores=Array.from({length:18},(_,i)=>{
-            const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
-            const incoming=h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
-            return priorScores[i]!=null&&priorScores[i]!==""?priorScores[i]:incoming;
+        if(course.hole_numbers?.length===12){
+          if(holeRows.length>12||holeRows.some((h:any)=>Number(h?.hole)>12))
+            throw Error("Review scores beyond the assigned course length.");
+          holes=12;
+          seedScores.length=holes;
+        }
+        const contribution:any={
+          user_id:member.user_id,source_key:sourceKey,played_on:playedOn,course_id:course.id,
+          gross,net,holes,scores:seedScores,
+          score_to_par:gross!=null&&course.par!=null?gross-Number(course.par):null
+        };
+        for(const [field,key] of Object.entries({fairways:"fairway_hit",gir:"gir",putts:"putts",chips:"chips",sand:"sand",penalties:"penalties"})){
+          contribution[field]=Array.from({length:holes},(_,i)=>{
+            const h=numbered?holeRows.find((x:any)=>Number(x?.hole)===i+1):holeRows[i];
+            return total(h?.[key]);
           });
-          await supabase.from("golfiq_rounds").update({holes:18,scores:nextScores,course_id:course.id,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("user_id",member.user_id);
-          saved++;
-          continue;
         }
-        // Hole scores are optional detail. The personal round length is the course length.
-        const holes=18;
-        const seedScores=Array.from({length:holes},(_,i)=>{
-          const h=holeRows.find((x:any)=>Number(x.hole)===i+1)||holeRows[i];
-          return h?.score!=null&&Number.isFinite(Number(h.score))?Math.trunc(Number(h.score)):null;
-        });
-
-        // Round-first path: reuse an existing personal round on the same day/score.
-        let priorQ=supabase.from("golfiq_rounds")
-          .select("id,source_key,course_id,gross,net,scores,import_id,holes,source")
-          .eq("user_id",member.user_id)
-          .eq("played_on",playedOn)
-          .neq("source_key",sourceKey)
-          .limit(12);
-        if(gross!=null)priorQ=priorQ.eq("gross",gross);
-        else if(net!=null)priorQ=priorQ.eq("net",net);
-        const {data:priors,error:priorErr}=await priorQ;
+        if(existing){
+          await persistRound(supabase,existing,contribution,"mission");
+          saved++;continue;
+        }
+        const {data:priors,error:priorErr}=await supabase.from("golfiq_rounds").select("*")
+          .eq("user_id",member.user_id).eq("played_on",playedOn).limit(50);
         if(priorErr)throw priorErr;
-        const priorList=Array.isArray(priors)?priors:[];
-        const prior=priorList.find((row:any)=>String(row.course_id||"")===String(course.id))
-          || priorList.find((row:any)=>roundHasAnyHoleScores(row.scores))
-          || (priorList.length===1?priorList[0]:null);
-
-        if(prior?.id){
-          const patch:any={
-            source_key:sourceKey,
-            holes:18,
-            course_id:course.id,
-            updated_at:new Date().toISOString()
-          };
-          if(prior.net==null&&net!=null)patch.net=net;
-          if(prior.gross==null&&gross!=null)patch.gross=gross;
-          if(hasHoleScores){
-            patch.scores=mergeMissingRoundArray(
-              Array.from({length:18},(_,i)=>Array.isArray(prior.scores)?(prior.scores[i]??null):null),
-              seedScores
-            );
-          }
-          // Keep a richer source label if the golfer already imported a full scorecard.
-          if(!roundHasAnyHoleScores(prior.scores)&&!String(prior.source||"").trim()){
-            patch.source="Mission Import";
-          }
-          const {error:linkErr}=await supabase.from("golfiq_rounds")
-            .update(patch).eq("id",prior.id).eq("user_id",member.user_id);
-          if(linkErr)throw linkErr;
-          if(prior.import_id){
-            try{
-              const {data:imp}=await supabase.from("golfiq_round_imports")
-                .select("id,parsed,raw_meta").eq("id",prior.import_id).eq("user_id",member.user_id).maybeSingle();
-              if(imp){
-                const parsed=imp.parsed&&typeof imp.parsed==="object"?structuredClone(imp.parsed):{round:{}};
-                parsed.round=parsed.round||{};
-                parsed.round.mission_id=text(seed.mission_id)||text(mission.id)||parsed.round.mission_id||null;
-                parsed.round.mission_title=text(seed.mission_title)||text(mission.title)||parsed.round.mission_title||null;
-                parsed.round.mission_fingerprint=seed.fingerprint;
-                parsed.round.limited_from_mission=false;
-                const rawMeta={...(imp.raw_meta&&typeof imp.raw_meta==="object"?imp.raw_meta:{}),mission_fingerprint:seed.fingerprint,linked_from_mission:true};
-                await supabase.from("golfiq_round_imports").update({parsed,raw_meta:rawMeta}).eq("id",imp.id).eq("user_id",member.user_id);
-              }
-            }catch{}
-          }
-          linked++;
-          saved++;
-          continue;
+        const rows=priors||[];
+        const personal=rows.filter((r:any)=>!r.archived_at&&!String(r.source_key||"").startsWith("mission:"));
+        const candidates=personal.filter((r:any)=>r.course_id===course.id);
+        const match=candidates[0];
+        const exact=match && ((gross!=null&&match.gross===gross)||(net!=null&&match.net===net));
+        if(rows.length>=50 || candidates.length>1 || (match&&!exact) ||
+            (!match&&personal.some((r:any)=>gross!=null && r.gross===gross))){
+          throw new Error("Cannot safely link personal round. Review course and score.");
         }
-
+        if(match){
+          await persistRound(supabase,match,contribution,"mission");
+          linked++;saved++;continue;
+        }
         const parsed={
           confidence:seed.limited?0.55:1,
           round:{
@@ -1028,49 +1039,13 @@ async function seedLinkedPersonalRounds(supabase:any,platoonId:string,snapshot:a
             limited_from_mission:!!seed.limited||!hasHoleScores
           }
         };
-        const {data:imp,error:impErr}=await supabase.from("golfiq_round_imports").insert({
-          user_id:member.user_id,
-          source_app:"Mission Import",
-          course_name:parsed.round.course_name,
-          course_id:course.id,
-          played_on:playedOn,
-          tees:null,
-          holes,
-          gross_score:gross,
-          net_score:net,
-          total_putts:null,
-          fairways_hit:null,
-          gir:null,
-          parsed,
+        await persistRound(supabase,null,{
+          ...contribution,source:"Mission Import",import_confidence:parsed.confidence
+        },"mission",{
+          source_app:"Mission Import",course_name:parsed.round.course_name,course_id:course.id,
+          played_on:playedOn,holes,gross_score:gross,net_score:net,parsed,
           raw_meta:{mission_fingerprint:seed.fingerprint,limited:!!seed.limited||!hasHoleScores}
-        }).select("id").single();
-        if(impErr){
-          // Likely duplicate race — treat as already seeded.
-          skipped++;
-          continue;
-        }
-        const roundValues={
-          user_id:member.user_id,
-          source_key:sourceKey,
-          played_on:playedOn,
-          course_id:course.id,
-          gross,net,
-          score_to_par:gross!=null&&Number.isFinite(Number(course.par))?gross-Number(course.par):null,
-          holes,
-          scores:seedScores,
-          fairways:Array(holes).fill(null),
-          gir:Array(holes).fill(null),
-          putts:Array(holes).fill(null),
-          chips:Array(holes).fill(null),
-          sand:Array(holes).fill(null),
-          penalties:Array(holes).fill(null),
-          source:"Mission Import",
-          import_confidence:parsed.confidence,
-          import_id:imp.id,
-          updated_at:new Date().toISOString()
-        };
-        const {error:roundErr}=await supabase.from("golfiq_rounds").upsert(roundValues,{onConflict:"source_key"});
-        if(roundErr)throw roundErr;
+        });
         saved++;
       }catch(e:any){
         errors.push(String(e?.message||e));
@@ -1100,70 +1075,74 @@ function mergeBlogPhotoBytes(incoming:any,existing:any){
 }
 
 async function saveState(supabase:any,user:any,snapshot:any){
-  const {membership}=await ensurePlatoon(supabase,user,snapshot||{});
+  const membership=await activeMembership(supabase,user.id);
+  if(!membership)throw new Error("NO_PLATOON_MEMBERSHIP");
   if(!["chief","co_chief"].includes(membership.role))throw new Error("PLATOON_ADMIN_REQUIRED");
-  const emails=rosterEmailsFromSnapshot(snapshot||{});
-  const emailVals=Object.values(emails);
-  if(new Set(emailVals).size!==emailVals.length)throw new Error("ROSTER_EMAIL_DUPLICATE");
-  const update:any={
-    name:text(snapshot?.name)||"Platoon",motto:text(snapshot?.motto)||null,season_year:safeYear(snapshot?.season),
-    visibility:text(snapshot?.visibility).toLowerCase().includes("invite")?"invite_only":"private",
-    logo_data_url:text(snapshot?.logoData)||null,updated_at:new Date().toISOString()
-  };
-  // Persist HQ meta when the v4 column exists; never fail the whole save if it does not.
-  // Always mirror rosterEmails into hq_meta so claim-by-email works before v5 migration.
-  const probe=await readHqMetaColumn(supabase,membership.platoon_id);
-  if(probe.supported){
-    const meta={...((snapshot?.hqMeta&&typeof snapshot.hqMeta==="object")?snapshot.hqMeta:(probe.hqMeta||{}))};
-    meta.rosterEmails=emails;
-    meta.rosterProfiles=rosterProfilesFromSnapshot(snapshot||{});
-    // Desktop/other devices often save hq_meta without locker photo bytes. Keep
-    // existing server photoData so a thin save cannot wipe photos for everyone.
-    meta.blogPosts=mergeBlogPhotoBytes(meta.blogPosts,probe.hqMeta?.blogPosts);
-    update.hq_meta=meta;
-  }
-  const {error}=await supabase.from("golfrecon_platoons").update(update).eq("id",membership.platoon_id);
-  if(error)throw error;
-  await upsertMembers(supabase,user,membership.platoon_id,snapshot||{},true);
-  await upsertMissions(supabase,user,membership.platoon_id,snapshot||{},true);
-  // Push Mission totals into every linked member's personal Rounds (best-effort).
-  let personalRounds:{saved:number,skipped:number,errors:string[]}={saved:0,skipped:0,errors:[]};
-  try{personalRounds=await seedLinkedPersonalRounds(supabase,membership.platoon_id,snapshot||{})}
-  catch(e:any){personalRounds={saved:0,skipped:0,errors:[String(e?.message||e)]}}
-  const platoon=await readPlatoonState(supabase,membership.platoon_id);
-  return {platoon,personalRounds};
+  if(snapshot.serverId!==membership.platoon_id)throw new Error("PLATOON_STALE");
+  return withRevision(supabase,membership.platoon_id,snapshot.syncRevision,async()=>{
+    const emails=rosterEmailsFromSnapshot(snapshot||{});
+    const emailVals=Object.values(emails);
+    if(new Set(emailVals).size!==emailVals.length)throw new Error("ROSTER_EMAIL_DUPLICATE");
+    const update:any={
+      name:text(snapshot?.name)||"Platoon",motto:text(snapshot?.motto)||null,season_year:safeYear(snapshot?.season),
+      visibility:text(snapshot?.visibility).toLowerCase().includes("invite")?"invite_only":"private",
+      logo_data_url:text(snapshot?.logoData)||null,updated_at:new Date().toISOString()
+    };
+    // Persist HQ meta when the v4 column exists; never fail the whole save if it does not.
+    // Always mirror rosterEmails into hq_meta so claim-by-email works before v5 migration.
+    const probe=await readHqMetaColumn(supabase,membership.platoon_id);
+    if(probe.supported){
+      const meta={...((snapshot?.hqMeta&&typeof snapshot.hqMeta==="object")?snapshot.hqMeta:(probe.hqMeta||{}))};
+      meta.rosterEmails=emails;
+      meta.rosterProfiles=rosterProfilesFromSnapshot(snapshot||{});
+      // Desktop/other devices often save hq_meta without locker photo bytes. Keep
+      // existing server photoData so a thin save cannot wipe photos for everyone.
+      meta.blogPosts=mergeBlogPhotoBytes(meta.blogPosts,probe.hqMeta?.blogPosts);
+      update.hq_meta=meta;
+    }
+    const {error}=await supabase.from("golfrecon_platoons").update(update).eq("id",membership.platoon_id);
+    if(error)throw error;
+    await upsertMembers(supabase,user,membership.platoon_id,snapshot||{},true);
+    await upsertMissions(supabase,user,membership.platoon_id,snapshot||{},true);
+    // Push Mission totals into every linked member's personal Rounds (best-effort).
+    let personalRounds:{saved:number,skipped:number,errors:string[]}={saved:0,skipped:0,errors:[]};
+    try{personalRounds=await seedLinkedPersonalRounds(supabase,membership.platoon_id,snapshot||{})}
+    catch(e:any){personalRounds={saved:0,skipped:0,errors:[String(e?.message||e)]}}
+    return personalRounds;
+  });
 }
 
 /** Any linked member can update only their own full/display/alias names. */
 async function updateMySeat(supabase:any,user:any,body:any){
   const membership=await activeMembership(supabase,user.id);
   if(!membership)throw new Error("NO_PLATOON_MEMBERSHIP");
-  const fullName=text(body?.full_name)||text(body?.name);
-  const displayName=text(body?.display_name)||text(body?.displayName);
-  const aliases=aliasesFor(body?.aliases);
-  const patch:any={updated_at:new Date().toISOString()};
-  if(displayName||fullName)patch.display_name=displayName||fullName;
-  if(Array.isArray(body?.aliases)||typeof body?.aliases==="string")patch.nickname=nicknameFor(aliases);
-  if(Object.keys(patch).length>1){
-    const {error}=await supabase.from("golfrecon_platoon_members").update(patch).eq("id",membership.id);
-    if(error)throw error;
-  }
-  const probe=await readHqMetaColumn(supabase,membership.platoon_id);
-  if(probe.supported){
-    const meta={...(probe.hqMeta||{})};
-    const profiles=(meta.rosterProfiles&&typeof meta.rosterProfiles==="object")?{...meta.rosterProfiles}:{};
-    const clientKey=keyFor(membership.client_key,membership.id);
-    profiles[clientKey]={
-      fullName:fullName||text(profiles[clientKey]?.fullName),
-      displayName:displayName||text(profiles[clientKey]?.displayName)
-    };
-    meta.rosterProfiles=profiles;
-    const {error}=await supabase.from("golfrecon_platoons")
-      .update({hq_meta:meta,updated_at:new Date().toISOString()})
-      .eq("id",membership.platoon_id);
-    if(error&&!schemaError(error))throw error;
-  }
-  return readPlatoonState(supabase,membership.platoon_id);
+  return withRevision(supabase,membership.platoon_id,body.syncRevision,async()=>{
+    const fullName=text(body?.full_name)||text(body?.name);
+    const displayName=text(body?.display_name)||text(body?.displayName);
+    const aliases=aliasesFor(body?.aliases);
+    const patch:any={updated_at:new Date().toISOString()};
+    if(displayName||fullName)patch.display_name=displayName||fullName;
+    if(Array.isArray(body?.aliases)||typeof body?.aliases==="string")patch.nickname=nicknameFor(aliases);
+    if(Object.keys(patch).length>1){
+      const {error}=await supabase.from("golfrecon_platoon_members").update(patch).eq("id",membership.id);
+      if(error)throw error;
+    }
+    const probe=await readHqMetaColumn(supabase,membership.platoon_id);
+    if(probe.supported){
+      const meta={...(probe.hqMeta||{})};
+      const profiles=(meta.rosterProfiles&&typeof meta.rosterProfiles==="object")?{...meta.rosterProfiles}:{};
+      const clientKey=keyFor(membership.client_key,membership.id);
+      profiles[clientKey]={
+        fullName:fullName||text(profiles[clientKey]?.fullName),
+        displayName:displayName||text(profiles[clientKey]?.displayName)
+      };
+      meta.rosterProfiles=profiles;
+      const {error}=await supabase.from("golfrecon_platoons")
+        .update({hq_meta:meta,updated_at:new Date().toISOString()})
+        .eq("id",membership.platoon_id);
+      if(error&&!schemaError(error))throw error;
+    }
+  });
 }
 
 Deno.serve(async(req)=>{
@@ -1177,22 +1156,22 @@ Deno.serve(async(req)=>{
     if(body.action==="parse_hole_details")return response(await parseHoleDetails(body));
     if(body.action==="parse_personal_round_directions")return response(await parsePersonalRoundDirections(body));
     if(body.action==="bootstrap")return response({platoon:await bootstrapState(supabase,user,body.snapshot||{})});
-    if(body.action==="delete_mission")return response({platoon:await deleteMission(supabase,user,body.mission_id)});
+    if(body.action==="delete_mission")return response(await deleteMission(supabase,user,body.mission_id,body.syncRevision));
     if(body.action==="save_state"){
       const saved=await saveState(supabase,user,body.snapshot||{});
       return response({platoon:saved.platoon,personalRounds:saved.personalRounds||null});
     }
     if(body.action==="seed_linked_personal_rounds"){
-      const {membership}=await ensurePlatoon(supabase,user,body.snapshot||{});
+      const membership=await activeMembership(supabase,user.id);
+      if(!membership||body.snapshot?.serverId!==membership.platoon_id)throw new Error("PLATOON_STALE");
       if(!["chief","co_chief"].includes(membership.role))throw new Error("PLATOON_ADMIN_REQUIRED");
-      const personalRounds=await seedLinkedPersonalRounds(supabase,membership.platoon_id,body.snapshot||{});
-      return response({ok:true,personalRounds});
+      return response(await withRevision(supabase,membership.platoon_id,body.snapshot?.syncRevision,()=>seedLinkedPersonalRounds(supabase,membership.platoon_id,body.snapshot)));
     }
-    if(body.action==="update_my_seat")return response({platoon:await updateMySeat(supabase,user,body||{})});
+    if(body.action==="update_my_seat")return response(await updateMySeat(supabase,user,body||{}));
     throw new Error("Unsupported Platoon action.");
   }catch(e:any){
     const msg=String(e?.message||e||"Unknown error");
-    const status=msg==="AUTH_REQUIRED"?401:msg==="PLATOON_ADMIN_REQUIRED"||msg==="ROSTER_EMAIL_ALREADY_LINKED"?403:400;
+    const status=["PLATOON_STALE","PLATOON_BUSY"].includes(msg)?409:msg==="AUTH_REQUIRED"?401:msg==="PLATOON_ADMIN_REQUIRED"||msg==="ROSTER_EMAIL_ALREADY_LINKED"?403:400;
     return response({error:msg},status);
   }
 });

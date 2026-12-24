@@ -80,7 +80,7 @@ assert(prior.results[0].holes.length===18 && prior.results[0].holes.some(h=>h.ho
 
 const html = fs.readFileSync(path.join(root,'index.html'),'utf8');
 assert(html.includes('Always map holes 1-18'), 'personal merge maps the full 18');
-assert(html.includes('Already-saved Mission rounds still need a blanks-only backfill'), 'saved rounds are backfilled from later mission detail');
+assert(!html.includes('async function persistClaimedMissionRounds('), 'browser does not start a second personal cloud writer');
 assert(!html.includes('if(fp&&db.rounds.some(r=>r.missionFingerprint&&String(r.missionFingerprint)===String(fp)&&r.supabaseImportId))'), 'persist no longer skips rounds that already have an import id');
 
 if(failures.length){

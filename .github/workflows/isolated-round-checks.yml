@@ -1,0 +1,120 @@
+name: Isolated Round checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**', 'dev', 'develop']
+    paths: ['scripts/**','supabase/**','*.js','index.html','.github/workflows/isolated-round-checks.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: golfrecon_disposable
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Test migrations on synthetic data
+        env:
+          PGPASSWORD: test-only
+        run: psql -X -h 127.0.0.1 -U postgres -d golfrecon_disposable -f scripts/test-phase5b.sql
+      - name: Race identical requests from two PostgreSQL connections
+        env:
+          PGPASSWORD: test-only
+          PGUSER: postgres
+          PGHOST: 127.0.0.1
+          PGDATABASE: golfrecon_disposable
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/race.sql" <<'SQL'
+          begin;
+          set local role service_role;
+          select public.gr_write_round_v9('00000000-0000-4000-8000-000000000099',null,null,
+            '{"user_id":"00000000-0000-4000-8000-000000000099","source_key":"personal:race","played_on":"2099-04-01","course_id":"blue","holes":18,"gross":72,"scores":[4,4]}',
+            'personal','{"putting_rows":[{"hole":1,"putts":2,"distance":12,"sg":0}]}',false)->>'id';
+          select pg_sleep(1);
+          commit;
+          SQL
+          psql -XqAt -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/race.sql" > "$RUNNER_TEMP/one" &
+          first=$!
+          psql -XqAt -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/race.sql" > "$RUNNER_TEMP/two"
+          wait "$first"
+          cmp "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
+          for table in golfiq_rounds golfiq_round_imports golfiq_putting_details; do
+            test "$(psql -XAt -v ON_ERROR_STOP=1 -c "select count(*) from public.$table where user_id='00000000-0000-4000-8000-000000000099'")" = 1
+          done
+      - name: Verify synthetic backup and restore in a second empty database
+        env:
+          PGPASSWORD: test-only
+          PGUSER: postgres
+          PGHOST: 127.0.0.1
+        run: |
+          set -euo pipefail
+          docker_id="${{ job.services.postgres.id }}"
+          docker exec "$docker_id" pg_dump -U postgres -Fc golfrecon_disposable > "$RUNNER_TEMP/fixture.dump"
+          docker exec "$docker_id" createdb -U postgres golfrecon_restore
+          docker exec -i "$docker_id" pg_restore -U postgres -e -d golfrecon_restore < "$RUNNER_TEMP/fixture.dump"
+          for table in golfrecon_platoons golfiq_round_imports golfiq_rounds golfrecon_round_changes golfiq_putting_details gr_round_sources; do
+            for db in golfrecon_disposable golfrecon_restore; do
+              psql -XAt -v ON_ERROR_STOP=1 -d "$db" -c "SELECT to_jsonb(t) FROM public.$table t ORDER BY 1" > "$RUNNER_TEMP/$db"
+            done
+            cmp "$RUNNER_TEMP/golfrecon_disposable" "$RUNNER_TEMP/golfrecon_restore"
+          done
+      - name: Run offline checks
+        if: always()
+        run: |
+          set -e
+          for check in scripts/test-*.mjs; do node "$check"; done
+      - name: Check navigation without external requests
+        if: always()
+        run: |
+          python -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.55.0
+          python -m playwright install chromium
+          python scripts/test-browser-offline.py
+      - name: Check 12 and 18 hole import contracts
+        if: always()
+        run: node --test scripts/phase4.mjs
+
+  signed-in:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Install isolated browser
+        run: |
+          python -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.55.0
+          python -m playwright install chromium
+      - name: Start disposable Supabase with synthetic schema and both Edge Functions
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/phase4/start.sh
+      - name: Sign in, enter rounds and verify recovery
+        run: "$RUNNER_TEMP/browser/bin/python -u scripts/phase4/browser.py"
+      - name: Remove test containers and volumes
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/gr-phase4/supabase/config.toml"; then
+            cd "$RUNNER_TEMP/gr-phase4"
+            supabase stop --no-backup
+          fi

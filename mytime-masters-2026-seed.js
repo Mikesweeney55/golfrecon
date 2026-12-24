@@ -71,7 +71,7 @@ function buildMission(p){
   }
   const photo=plaquePhoto();
   const mission={
-    id:MISSION_ID,
+    id:MISSION_ID,results_only:true,
     date:'2026-02-01',
     teeTime:'',
     type:'battle',

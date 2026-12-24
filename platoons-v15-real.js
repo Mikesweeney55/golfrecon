@@ -5,7 +5,7 @@ let platoonSubpage='home',calendarCursor=null;
 function renderGroups(){try{if(typeof render==='function')render()}catch{}}
 function goSubpage(name){platoonSubpage=name||'home';renderGroups()}
 function subNav(){const tabs=[{id:'home',label:'Home'},{id:'calendar',label:'Calendar'},{id:'blog',label:'Locker'}];return `<nav class="gr-platoon-subnav" aria-label="Platoons sections">${tabs.map(t=>`<button type="button" class="gr-platoon-subtab ${platoonSubpage===t.id?'active':''}" data-gr-subnav="${t.id}">${E(t.label)}</button>`).join('')}</nav>`}
-function withSubNav(html){return `<div class="gr-platoons-shell">${html||''}${subNav()}</div>`}
+function withSubNav(html){return `<div class="gr-platoons-shell">${platoonSyncError?`<div role="status" class="platoon-notice">${E(platoonSyncError)} ${!platoonPending&&(platoonBlocked||hasPendingPlatoon())?'<button class="button secondary" onclick="reviewPlatoonCopy()">Review server copy</button>':''}</div>`:''}${html||''}${subNav()}</div>`}
 function subHead(title,sub){
   const p=typeof loadPlatoonLocal==='function'?loadPlatoonLocal():null;
   const name=p?.name||'My Time';
@@ -71,7 +71,7 @@ window.grWireTeeTimeWheel=wireTeeTimeWheel;
 function isoDate(y,m,d){return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
 function calendarView(){
   const p=loadPlatoonLocal(),cur=monthStart(),y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();
-  if(typeof runMyTimeCupRepair==='function')runMyTimeCupRepair(p,{push:true});
+  if(typeof runMyTimeCupRepair==='function')runMyTimeCupRepair(p,{push:false});
   const missions=(p.missions||[]).filter(x=>x.type!=='war'&&x.date&&!(typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(x))),map={};
   missions.forEach(x=>{const d=new Date(x.date+'T12:00:00');if(d.getFullYear()===y&&d.getMonth()===m)(map[d.getDate()]||=[]).push(x)});
   let cells='';
@@ -454,6 +454,7 @@ function courseSelectMarkup(currentName,currentId,selectId='grMCourse'){
   }catch{}
   try{
     (loadPlatoonLocal().missions||[]).forEach(m=>{
+      if(window.grResultsOnly?.(m))return;
       const n=String(m?.locationName||'').trim();
       if(!n||n==='Course TBD'||n==='Multi-course')return;
       if(opts.some(o=>o.includes(`>${E(n)}<`)||o.includes(`value="name:${E(n)}"`)))return;
@@ -816,10 +817,13 @@ function leaderboard(p,war){
   return {mode,rows};
 }
 
-function warCard(p,w){
+function childrenOfWar(p,w){
   const kids=typeof window.grWarChildMissions==='function'
     ? window.grWarChildMissions(p,w)
     : (p.missions||[]).filter(m=>m.type!=='war'&&warIdOf(m)===w.id).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  return kids;
+}
+function warCard(p,w,kids){
   const board=leaderboard(p,w);
   const done=kids.filter(m=>m.status==='completed').length;
   const scheduled=kids.filter(m=>m.status!=='completed');
@@ -837,8 +841,8 @@ function warCard(p,w){
   };
   const table=rows.length?`<div class="gr-war-standings-label">Running tournament score</div><div class="gr-war-board-wrap"><table class="gr-leaderboard gr-war-board"><thead><tr><th>Player</th>${schedule.map((m,i)=>`<th>${E(m.title||('R'+(i+1)))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows.map((r,i)=>{const guestBit=r.guest?' (Guest)':'';const cells=(r.rounds||schedule.map(()=>null)).map(cell=>`<td>${E(String(cellScore(cell)))}</td>`).join('');const total=r.running==null?'—':r.running;return `<tr><td>${i+1}. ${E(r.name)}${guestBit}</td>${cells}<td><strong>${E(String(total))}</strong></td></tr>`}).join('')}</tbody></table></div>`:'';
   const scheduleHtml=scheduled.length
-    ? `<div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Scheduled rounds</div>${scheduled.map(m=>missionCard(p,m,false)).join('')}</div>`
-    : `<div class="muted" style="font-size:var(--fs-data);margin-top:8px">No rounds scheduled yet. Edit the War to add dates and courses.</div>`;
+    ? `<details class="gr-war-schedule" style="margin-top:10px"><summary style="cursor:pointer;padding:8px 0;font-weight:700">Scheduled rounds (${scheduled.length})</summary><div class="gr-stack">${scheduled.map(m=>missionCard(p,m,false)).join('')}</div></details>`
+    : (kids.length?'':'<div class="muted">Edit the War to schedule rounds.</div>');
   const results=kids.filter(m=>m.status==='completed');
   return `<div class="card gr-war-card"><div class="gr-war-head"><div><div class="eyebrow">WAR</div><h3>${E(w.title||'War')}</h3><div class="muted" style="font-size:var(--fs-data)">${done} of ${kids.length} Missions complete${warEndOf(w)?` · through ${E(fmtDate(warEndOf(w)))}`:''} · ${E(mode)}</div>${field.length||guests.length?`<div class="muted" style="font-size:var(--fs-data);margin-top:4px">${E([...field,...guests.map(g=>g+' (Guest)')].join(' · '))}</div>`:''}</div><span class="gr-tag gr-war">${done===kids.length&&kids.length?'COMPLETE':'ACTIVE'}</span></div><div class="gr-progress"><span style="width:${pct}%"></span></div>${table}${scheduleHtml}<div class="gr-mini-actions"><button class="button primary" onclick="grOpenMissionEditor('','${E(w.id)}')">+ Mission</button><button class="button secondary" onclick="grOpenWarEditor('${E(w.id)}')">Edit War</button></div><div class="gr-stack" style="margin-top:9px"><div class="gr-war-standings-label">Mission Results</div>${results.map(m=>missionCard(p,m,false)).join('')||'<div class="muted" style="font-size:var(--fs-data)">No completed rounds yet.</div>'}</div></div>`;
 }
@@ -878,6 +882,20 @@ function runMyTimeCupRepair(p,{push=true}={}){
 }
 window.grRunMyTimeCupRepair=runMyTimeCupRepair;
 
+function homeSchedule(p){
+  const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
+  const wars=(p.missions||[]).filter(m=>m.type==='war').map(war=>({war,kids:childrenOfWar(p,war)}));
+  const grouped=new Set(wars.flatMap(group=>group.kids));
+  const standalone=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)&&!grouped.has(m));
+  const upcoming=standalone.filter(m=>m.status!=='completed').sort((a,b)=>{
+    const ad=String(a.date||'9999'),bd=String(b.date||'9999');
+    if(ad!==bd)return ad.localeCompare(bd);
+    return String(a.teeTime||'').localeCompare(String(b.teeTime||''));
+  });
+  const complete=standalone.filter(m=>m.status==='completed').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.teeTime||'').localeCompare(String(a.teeTime||'')));
+  return {wars,upcoming,complete};
+}
+
 function groupsV15(){
   if(platoonSubpage==='calendar')return withSubNav(calendarView());
   if(platoonSubpage==='blog')return withSubNav(blogView());
@@ -899,7 +917,7 @@ function groupsV15(){
     if(courseFixed){
       try{
         if(typeof writePlatoonLocal==='function')writePlatoonLocal(p);
-        if(typeof queuePlatoonServerSave==='function')queuePlatoonServerSave(p);
+
       }catch(e){console.warn('course name repair save',e)}
     }
   }
@@ -912,19 +930,12 @@ function groupsV15(){
       }
     }
     if(netsFixed&&typeof savePlatoonLocal==='function'){
-      try{savePlatoonLocal(p,true)}catch(e){console.warn('net hydrate save',e)}
+      try{writePlatoonLocal(p)}catch(e){console.warn('net hydrate save',e)}
     }
   }
   // Recompute My Time Points from every completed Mission upload (fixes double-counts).
-  runMyTimeCupRepair(p,{push:true});
-  const isDup=m=>typeof window.grIsCupDuplicateMission==='function'&&window.grIsCupDuplicateMission(m);
-  const missions=(p.missions||[]).filter(m=>m.type!=='war'&&!isDup(m)),wars=(p.missions||[]).filter(m=>m.type==='war'),standalone=missions.filter(m=>!warIdOf(m));
-  const upcoming=missions.filter(m=>m.status!=='completed').sort((a,b)=>{
-    const ad=String(a.date||'9999'),bd=String(b.date||'9999');
-    if(ad!==bd)return ad.localeCompare(bd);
-    return String(a.teeTime||'').localeCompare(String(b.teeTime||''));
-  });
-  const complete=standalone.filter(m=>m.status==='completed').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.teeTime||'').localeCompare(String(a.teeTime||'')));
+  runMyTimeCupRepair(p,{push:false});
+  const {wars,upcoming,complete}=homeSchedule(p);
   const upcomingBody=upcoming.length
     ? `<div class="gr-stack">${upcoming.map((m,i)=>missionCard(p,m,i===0||phaseOf(m)==='in_progress')).join('')}</div>`
     : `<div class="card gr-empty-upcoming"><strong>No upcoming Missions</strong><span class="muted">Schedule the next round with + Mission, or tap a day on Calendar.</span></div>`;
@@ -952,11 +963,11 @@ function groupsV15(){
         </div>
       </div>
     </section>
-    ${wars.map(w=>warCard(p,w)).join('')}
-    <section class="gr-section gr-upcoming-flash" id="grUpcomingMissions">
+    ${wars.map(({war,kids})=>warCard(p,war,kids)).join('')}
+    ${!upcoming.length&&wars.some(g=>g.kids.some(m=>m.status!=='completed'))?'':`<section class="gr-section gr-upcoming-flash" id="grUpcomingMissions">
       <div class="gr-section-head"><div><div class="eyebrow">NEXT UP</div><h2>Upcoming Missions</h2></div></div>
       ${upcomingBody}
-    </section>
+    </section>`}
     <section class="gr-section" id="grCompletedMissions">
       <div class="gr-section-head"><div><div class="eyebrow">ARCHIVE</div><h2>Completed Missions</h2></div></div>
       ${completedBody}
@@ -1655,7 +1666,7 @@ window.grOpenAccountSettings=()=>{
       if(typeof callPlatoonFunction==='function'){
         try{
           const out=await callPlatoonFunction({
-            action:'update_my_seat',
+            action:'update_my_seat',syncRevision:p.syncRevision,
             full_name:full,
             display_name:display,
             aliases
@@ -2198,13 +2209,16 @@ window.grRepairDoubledMission=async(id,btn)=>{
 };
 
 window.grDeleteMission=async(id,btn)=>{
+  if(platoonPending||platoonBlocked||hasPendingPlatoon())return alert('Finish syncing before deleting a Mission.');
   const p=loadPlatoonLocal(),m=(p.missions||[]).find(x=>x.id===id);if(!m)return;
   if(!confirm(`Delete ${m.title||'this Mission'}?\n\nThis permanently removes the Mission and its Platoon results. Your personal Golf Recon rounds are not deleted.`))return;
   const old=btn?.textContent||'🗑 Delete';
   if(btn){btn.disabled=true;btn.textContent='Deleting…'}
   try{
     if(typeof callPlatoonFunction==='function'){
-      const out=await callPlatoonFunction({action:'delete_mission',mission_id:id});
+      const deleteEpoch=++platoonEpoch;
+      const out=await callPlatoonFunction({action:'delete_mission',mission_id:id,syncRevision:p.syncRevision});
+      if(deleteEpoch!==platoonEpoch)throw new Error('Changes pending. Refresh to verify deletion.');
       if(out?.platoon&&typeof writePlatoonLocal==='function')writePlatoonLocal(out.platoon);
       else{p.missions=(p.missions||[]).filter(x=>x.id!==id);if(typeof writePlatoonLocal==='function')writePlatoonLocal(p);else savePlatoonLocal(p)}
     }else{p.missions=(p.missions||[]).filter(x=>x.id!==id);savePlatoonLocal(p)}

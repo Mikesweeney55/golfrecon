@@ -356,7 +356,7 @@ async function openImport(){
       const photoMax=Number(window.grMissionPhotosMax)||3;
       const titleVal=String(ev.title||'Past Mission');
       const dateVal=String(ev.date||'');
-      out.innerHTML=`<div class="platoon-notice" style="margin-top:12px"><strong>Confirm before creating.</strong><br>Edit anything the screenshots did not capture correctly. Use <strong>Add as guest</strong> for non-members — they go in the guest pool.</div><div class="grid two"><label>Mission name<input id="grPastTitle" name="gr-past-title-${session}-${readId}" value="${esc(titleVal)}" autocomplete="off" autocorrect="off" spellcheck="false"></label><label>Date<input id="grPastDate" name="gr-past-date-${session}-${readId}" class="gr-datetime gr-date-picker" type="date" value="${esc(dateVal)}" inputmode="none" autocomplete="off"><div class="gr-date-quick"><button type="button" class="gr-time-chip" data-past-date="grPastDate" data-date-preset="today">Today</button><button type="button" class="gr-time-chip" data-past-date="grPastDate" data-date-preset="sat">Next Sat</button><button type="button" class="gr-time-chip" data-past-date="grPastDate" data-date-preset="sun">Next Sun</button></div></label><label>Tee time <span class="muted" style="font-weight:600">(10 min)</span>${teeMarkup}</label><label>Format${formatMarkup}</label></div>${courseConfirmMarkup(ev.course_name||'')}<div class="gr-league-points-toggle" style="margin-top:12px"><div class="eyebrow">MY TIME ⛳ POINTS</div><p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Include this round’s 18Birdies points in the season cup average?</p><div class="gr-league-toggle" role="group" aria-label="League points"><button type="button" class="button primary" id="grPastLeagueYes" data-league="1" aria-pressed="true">Include in total</button><button type="button" class="button secondary" id="grPastLeagueNo" data-league="0" aria-pressed="false">Don’t count</button></div></div><div class="gr-mission-photos-setup" style="margin-top:12px"><div class="eyebrow">MISSION PHOTOS</div><p class="muted" style="font-size:var(--fs-data);margin:4px 0 6px">Optional — up to ${photoMax} for the Mission summary.</p><div id="grPastPhotoThumbs"></div><label class="gr-logo-upload" style="margin:6px 0 0;cursor:pointer;display:inline-block"><strong>📷 Add photos</strong><input id="grPastPhotos" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple></label><div id="grPastPhotoStatus" class="muted" style="font-size:var(--fs-data);margin-top:4px"></div></div><div style="margin-top:14px"><div class="eyebrow">PLAYERS & RESULTS</div>${results.map((r,i)=>{const hc=finite(r.handicap)?`HCP ${Number(r.handicap)}`:'';const holeN=Array.isArray(r.holes)?r.holes.filter(h=>finite(h?.score)).length:0;const holeBit=holeN?`${holeN} holes`:'no holes yet';return `<div class="gr-past-result" data-i="${i}" style="border:1px solid var(--line);border-radius:12px;padding:9px;margin-top:7px"><div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><strong>${esc(r.player_name||'Player')}${hc?` <span class="muted" style="font-weight:600">· ${hc}</span>`:''}</strong><span>${finite(r.net)?`Net ${Number(r.net)}`:'Net —'} · ${finite(r.gross)?`Gross ${Number(r.gross)}`:'Gross —'}${finite(r.raw_points)?` · ${Number(r.raw_points)} pts`:''} · ${holeBit}</span></div><label style="margin-top:7px">Match to Platoon player${matchSelectHtml(p,roster,r)}</label></div>`}).join('')}</div>${Array.isArray(parsed?.warnings)&&parsed.warnings.length?`<div class="platoon-notice" style="margin-top:10px">${parsed.warnings.map(x=>esc(x)).join('<br>')}</div>`:''}<div class="dialog-actions"><button class="button secondary" id="grPastBack" type="button">Back</button><button class="button primary" id="grPastCreate" type="button">Create Completed Mission</button></div>`;
+      out.innerHTML=`<div class="platoon-notice" style="margin-top:12px"><strong>Confirm before creating.</strong><label>What do these scores represent?<select id="grPastScope"><option value="">Choose one</option><option value="single">One round · update personal scorecards</option><option value="summary">Tournament totals · standings only</option></select></label><br>Edit anything the screenshots did not capture correctly. Use <strong>Add as guest</strong> for non-members — they go in the guest pool.</div><div class="grid two"><label>Mission name<input id="grPastTitle" name="gr-past-title-${session}-${readId}" value="${esc(titleVal)}" autocomplete="off" autocorrect="off" spellcheck="false"></label><label>Date<input id="grPastDate" name="gr-past-date-${session}-${readId}" class="gr-datetime gr-date-picker" type="date" value="${esc(dateVal)}" inputmode="none" autocomplete="off"><div class="gr-date-quick"><button type="button" class="gr-time-chip" data-past-date="grPastDate" data-date-preset="today">Today</button><button type="button" class="gr-time-chip" data-past-date="grPastDate" data-date-preset="sat">Next Sat</button><button type="button" class="gr-time-chip" data-past-date="grPastDate" data-date-preset="sun">Next Sun</button></div></label><label>Tee time <span class="muted" style="font-weight:600">(10 min)</span>${teeMarkup}</label><label>Format${formatMarkup}</label></div>${courseConfirmMarkup(ev.course_name||'')}<div class="gr-league-points-toggle" style="margin-top:12px"><div class="eyebrow">MY TIME ⛳ POINTS</div><p class="muted" style="font-size:var(--fs-data);margin:4px 0 8px">Include this round’s 18Birdies points in the season cup average?</p><div class="gr-league-toggle" role="group" aria-label="League points"><button type="button" class="button primary" id="grPastLeagueYes" data-league="1" aria-pressed="true">Include in total</button><button type="button" class="button secondary" id="grPastLeagueNo" data-league="0" aria-pressed="false">Don’t count</button></div></div><div class="gr-mission-photos-setup" style="margin-top:12px"><div class="eyebrow">MISSION PHOTOS</div><p class="muted" style="font-size:var(--fs-data);margin:4px 0 6px">Optional — up to ${photoMax} for the Mission summary.</p><div id="grPastPhotoThumbs"></div><label class="gr-logo-upload" style="margin:6px 0 0;cursor:pointer;display:inline-block"><strong>📷 Add photos</strong><input id="grPastPhotos" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple></label><div id="grPastPhotoStatus" class="muted" style="font-size:var(--fs-data);margin-top:4px"></div></div><div style="margin-top:14px"><div class="eyebrow">PLAYERS & RESULTS</div>${results.map((r,i)=>{const hc=finite(r.handicap)?`HCP ${Number(r.handicap)}`:'';const holeN=Array.isArray(r.holes)?r.holes.filter(h=>finite(h?.score)).length:0;const holeBit=holeN?`${holeN} holes`:'no holes yet';return `<div class="gr-past-result" data-i="${i}" style="border:1px solid var(--line);border-radius:12px;padding:9px;margin-top:7px"><div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><strong>${esc(r.player_name||'Player')}${hc?` <span class="muted" style="font-weight:600">· ${hc}</span>`:''}</strong><span>${finite(r.net)?`Net ${Number(r.net)}`:'Net —'} · ${finite(r.gross)?`Gross ${Number(r.gross)}`:'Gross —'}${finite(r.raw_points)?` · ${Number(r.raw_points)} pts`:''} · ${holeBit}</span></div><label style="margin-top:7px">Match to Platoon player${matchSelectHtml(p,roster,r)}</label></div>`}).join('')}</div>${Array.isArray(parsed?.warnings)&&parsed.warnings.length?`<div class="platoon-notice" style="margin-top:10px">${parsed.warnings.map(x=>esc(x)).join('<br>')}</div>`:''}<div class="dialog-actions"><button class="button secondary" id="grPastBack" type="button">Back</button><button class="button primary" id="grPastCreate" type="button">Create Completed Mission</button></div>`;
       if(!current()){out.innerHTML='';return}
       btn.style.display='none';
       if(readActions)readActions.style.display='none';
@@ -545,6 +545,10 @@ async function openImport(){
           ? (window.grReadMissionFormat(out,formatIds)||'Stroke play (net)')
           : (out.querySelector('#grPastFormat')?.value.trim()||'Stroke Play');
         if(!date)return alert('Confirm the round date before creating the Mission.');
+        const scope=out.querySelector('#grPastScope').value;
+        if(!scope)return alert('Choose one round or tournament totals.');
+        const summary=scope==='summary';
+        if(!summary&&window.grResultsOnly?.({format}))return alert('Use standings only for multi-round results.');
         const safety=scanMatchSafeties();
         if(safety.unmatched.length){
           return alert(`Match every player before creating the Mission. Still unmatched: ${safety.unmatched.join(', ')}`);
@@ -586,15 +590,16 @@ async function openImport(){
         const story=d.querySelector('#grPastStory')?.value.trim()||'';
         const guestList=[...new Set(guests.map(g=>String(g||'').trim()).filter(Boolean))];
         const photos=(typeof window.grCleanMissionPhotos==='function'?window.grCleanMissionPhotos(missionPhotos):missionPhotos.slice(0,photoMax));
-        const outingKey=typeof window.grComputeOutingKey==='function'
-          ? window.grComputeOutingKey(date,savedRows)
-          : (typeof window.grResultsFingerprint==='function'?`${date}|${window.grResultsFingerprint(savedRows)}`:'');
-        const already=(p.missions||[]).find(m=>{
-          if(!m||m.type==='war'||m.status!=='completed')return false;
-          if(outingKey&&typeof window.grOutingKeyOf==='function'&&window.grOutingKeyOf(m)===outingKey)return true;
-          return !!(outingKey&&String(m.date||'')===String(date||'')&&typeof window.grResultsFingerprint==='function'
-            &&`${date}|${window.grResultsFingerprint(m.results||[])}`===outingKey);
-        });
+        // An import has no trustworthy Mission id. Ask before changing any same-day result.
+        const matches=(p.missions||[]).filter(m=>m&&m.type!=='war'&&m.status==='completed'&&m.date===date&&!!window.grResultsOnly?.(m)===summary);
+        let already=null;
+        if(matches.length){
+          const choices=matches.map((m,i)=>[String(i+1)+'.',m.title,m.locationName,m.teeTime].filter(Boolean).join(' '));
+          const answer=window.prompt(['Missions on '+date,'Enter the number to update its results, or 0 for a separate round.',...choices].join('\n'));
+          if(answer==null)return;
+          if(!/^\d+$/.test(answer.trim())||Number(answer)>matches.length)return alert('Choose a listed number or 0.');
+          already=matches[Number(answer)-1]||null;
+        }
         if(already){
           // Same outing — refresh keeper in place instead of creating a twin Mission.
           already.title=title||already.title;
@@ -602,8 +607,9 @@ async function openImport(){
           already.courseId=courseId||already.courseId;
           already.locationName=locationName||already.locationName;
           already.format=format||already.format;
+          if(!summary&&!String(already.notes||'').includes('[[GR_SINGLE_ROUND]]'))already.notes=(already.notes||'')+'\n[[GR_SINGLE_ROUND]]';
           already.league_points=leaguePoints;
-          already.photos=photos;
+          if(photos.length)already.photos=photos;
           already.guests=guestList;
           if(story)already.recap_note=story;
           // Refresh official totals without dropping hole detail already saved on this outing.
@@ -611,21 +617,19 @@ async function openImport(){
           else already.results=savedRows;
           if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,already);
           if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(already,p);
-          let createdCount=0,linkedCount=0;
-          if(typeof window.grClaimAndPersistMissionRounds==='function'){
-            const claim=await window.grClaimAndPersistMissionRounds(p,{missionId:already.id});
-            createdCount=Number(claim?.created?.length||0)||0;
-            linkedCount=Number(claim?.linked||0)||0;
-          }
           const createBtn=out.querySelector('#grPastCreate');createBtn.disabled=true;createBtn.textContent='Saving…';
           try{
-            await Promise.resolve(window.savePlatoonLocal(p));
+            const ack=await window.savePlatoonLocal(p);
+          if(ack?.error||(!ack?.revision&&!ack?.local))throw new Error(ack?.error||'Save unconfirmed.');
+          if(ack.local||ack.partial){
+            close();
+            return alert(ack.local?'Preview saved on this device only.':'Mission saved. '+ack.partial+' personal round updates need review.');
+          }
             if(session!==pastImportSession)return;
             close();
             setTimeout(()=>{if(typeof window.render==='function')window.render();else location.reload()},50);
             const bits=[`Updated existing Mission: ${already.title||title}`];
-            if(createdCount)bits.push(`Added ${createdCount} personal round${createdCount===1?'':'s'} from your totals.`);
-            else if(linkedCount)bits.push(`Linked your existing personal round to this Mission.`);
+
             alert(bits.join('\n'));
           }catch(e){
             if(session!==pastImportSession)return;
@@ -634,9 +638,10 @@ async function openImport(){
           }
           return;
         }
+        const scopeNotes=story+'\n'+(summary?'[[GR_RESULTS_ONLY]]':'[[GR_SINGLE_ROUND]]');
         const built=typeof window.grBuildCompletedMissionFromImport==='function'
-          ? window.grBuildCompletedMissionFromImport({id:uid(),date,teeTime,courseId,locationName,title,format,notes:story,recap_note:story,participants,guests:guestList,results:savedRows,photos,league_points:leaguePoints})
-          : {ok:true,mission:{id:uid(),date,teeTime,type:'battle',courseId,locationName,title,format,notes:story,status:'completed',participants:[...new Set(participants)],guests:guestList,results:savedRows,photos,league_points:leaguePoints,recap_note:story||undefined}};
+          ? window.grBuildCompletedMissionFromImport({id:uid(),date,teeTime,courseId,locationName,title,format,notes:scopeNotes,recap_note:story,participants,guests:guestList,results:savedRows,photos,league_points:leaguePoints})
+          : {ok:true,mission:{id:uid(),date,teeTime,type:'battle',courseId,locationName,title,format,notes:scopeNotes,status:'completed',participants:[...new Set(participants)],guests:guestList,results:savedRows,photos,league_points:leaguePoints,recap_note:story||undefined}};
         if(!built.ok){alert(built.error||'Could not create Mission.');return}
         const mission=built.mission;
         mission.league_points=leaguePoints;
@@ -647,38 +652,35 @@ async function openImport(){
           }
         }
         mission.photos=photos;
-        if(typeof window.grUpsertMission==='function')window.grUpsertMission(p,mission);
+        if(typeof window.grUpsertMission==='function'){
+          const result=window.grUpsertMission(p,mission);
+          if(!result?.ok)return alert(result?.error||'Could not save Mission.');
+        }
         else{p.missions=p.missions||[];p.missions.push(mission)}
         if(typeof window.grNormalizePlatoonMissions==='function')window.grNormalizePlatoonMissions(p);
         if(typeof window.grWriteMissionPhotosSide==='function')window.grWriteMissionPhotosSide(p,mission.id,photos);
         // Seeds from totals (and hole detail when present) → personal Rounds for the signed-in member.
         // Scope the claim to THIS mission only — claiming the whole Platoon made the alert say "36 rounds".
         if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(mission,p);
-        let createdCount=0,linkedCount=0;
-        if(typeof window.grClaimAndPersistMissionRounds==='function'){
-          const claim=await window.grClaimAndPersistMissionRounds(p,{missionId:mission.id});
-          createdCount=Number(claim?.created?.length||0)||0;
-          linkedCount=Number(claim?.linked||0)||0;
-        }else if(typeof window.grClaimMissionScorecardsIntoPersonalDb==='function'){
-          const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{missionId:mission.id});
-          createdCount=Number(claim?.created?.length||0)||0;
-          linkedCount=Number(claim?.linked||0)||0;
-        }
         const createBtn=out.querySelector('#grPastCreate');createBtn.disabled=true;createBtn.textContent='Saving…';
         try{
-          await Promise.resolve(window.savePlatoonLocal(p));
+          const ack=await window.savePlatoonLocal(p);
+          if(ack?.error||(!ack?.revision&&!ack?.local))throw new Error(ack?.error||'Save unconfirmed.');
+          if(ack.local||ack.partial){
+            close();
+            return alert(ack.local?'Preview saved on this device only.':'Mission saved. '+ack.partial+' personal round updates need review.');
+          }
           if(session!==pastImportSession)return;
           close();
           setTimeout(()=>{if(typeof window.render==='function')window.render();else location.reload()},50);
           const holePlayers=(mission.results||[]).filter(r=>Array.isArray(r.holes)&&r.holes.length).length;
           const bits=[`Created completed Mission: ${title}`];
           if(holePlayers)bits.push(`Hole-by-hole saved for ${holePlayers} player${holePlayers===1?'':'s'}.`);
-          if(createdCount)bits.push(`Added ${createdCount} personal round${createdCount===1?'':'s'} from your totals (you can fill hole details later).`);
-          else if(linkedCount)bits.push(`Linked your existing personal round to this Mission.`);
+
           alert(bits.join('\n'));
         }catch(e){
           if(session!==pastImportSession)return;
-          p.missions=p.missions.filter(x=>x.id!==mission.id);
+
           createBtn.disabled=false;createBtn.textContent='Create Completed Mission';
           alert(e?.message||String(e));
         }

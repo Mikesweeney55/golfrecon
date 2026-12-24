@@ -6,7 +6,7 @@
   <title>Golf Recon V16.4</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <script src="gr-test-env.js?v=1"></script>
+  <script src="gr-test-env.js?v=302"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Oswald:wght@500;600;700&family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -59,7 +59,7 @@ h3,.button,.chip,.filter-tab,.game-tab,.stat-tab,.putting-round,.course-pill,.ga
   font-weight:700;
   line-height:1.3;
 }
-.eyebrow,.brand-meta,.metric-label,.gr-standings-title,.gr-war-standings-label,
+.eyebrow,.metric-label,.gr-standings-title,.gr-war-standings-label,
 .gr-eagle-spotlight-label,.gr-eagle-board-label,.gr-hq-mode-tag,
 .global-course-label .eyebrow,.section-head .eyebrow,.game-keys-title .eyebrow{
   font-family:var(--font-stencil);
@@ -314,7 +314,6 @@ dialog{border:0;padding:0;background:transparent;color:var(--text);width:min(620
 .topbar-left{justify-self:start;min-width:0}
 .topbar-right{justify-self:end}
 .brand-title{font-size:var(--fs-title);font-weight:950;letter-spacing:-.03em;line-height:1}
-.brand-meta{display:flex;align-items:center;gap:2px;margin-top:5px;font-size:var(--fs-data);color:var(--muted);font-weight:800}
 .giq-logo{justify-self:center;position:relative;display:flex;align-items:flex-end;gap:0;font-size:var(--fs-title);line-height:.9;font-weight:1000;letter-spacing:-4px;padding:2px 8px 7px;filter:drop-shadow(0 0 8px rgba(184,234,104,.14))}
 .giq-logo::after{content:'';position:absolute;left:13%;right:10%;bottom:0;height:2px;border-radius:999px;background:linear-gradient(90deg,transparent,var(--accent),transparent);box-shadow:0 0 8px rgba(184,234,104,.35)}
 .giq-g{color:#f5f7f6}
@@ -326,7 +325,6 @@ dialog{border:0;padding:0;background:transparent;color:var(--text);width:min(620
 @media(max-width:560px){
   .topbar{grid-template-columns:minmax(62px,1fr) auto minmax(96px,1fr);gap:7px}
   .brand-title{font-size:var(--fs-subtitle)}
-  .brand-meta{font-size:var(--fs-data)}
   .giq-logo{font-size:var(--fs-title);padding-left:4px;padding-right:6px}
   .topbar-right .button{font-size:var(--fs-data);padding:8px 10px}
   .sync-pill{padding:3px 5px;margin-left:2px}
@@ -551,7 +549,23 @@ button.score-box:hover{outline:1px solid rgba(184,234,104,.45)}
 .hole-stat.is-good strong{color:#9ef0b4}
 .hole-preview-block{background:rgba(21,32,28,.96);border:1px solid var(--line);border-radius:14px;padding:11px 12px}
 .hole-preview-block .eyebrow{margin-bottom:8px}
-.hole-recent-strip{display:flex;flex-wrap:wrap;gap:6px}
+#syncPill:not(.err){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#syncPill.err{color:#ffb4ae;margin:0 0 10px;font-size:var(--fs-data)}
+.hole-history-title{display:flex;justify-content:space-between;align-items:baseline;gap:5px;flex-wrap:wrap}
+.hole-history-title small{font-size:11px;color:var(--muted);font-weight:600}
+.hole-history-scroll{overflow-x:auto;direction:rtl;scrollbar-width:thin}
+.hole-history{direction:ltr;width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+.hole-history :is(th,td){padding:4px 0;text-align:center;line-height:1.2;border:0;font-size:14px;color:var(--text)}
+.hole-history th:first-child{position:sticky;left:0;z-index:1;background:#15201c;text-align:left;width:57px;color:var(--muted);font-size:12px}
+.hole-history thead th:not(:first-child){font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.hole-history tr>:last-child{background:rgba(212,175,106,.09)}
+.hole-history thead th:last-child{color:var(--accent);border-top:2px solid var(--accent)}
+.hole-history tbody tr+tr>*{border-top:1px solid rgba(255,255,255,.08)}
+.hole-history td .hole-recent-pip{min-width:26px;height:26px;padding:0 4px;border-radius:7px;font-size:14px}
+.hole-history .shot-mark{font-weight:800;font-size:17px;color:#ffcf92}
+.hole-history .shot-hit{color:#9ef0b4}
+.hole-history .shot-empty{color:var(--muted);font-size:13px}
+.hole-history-key{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.45}
 .hole-recent-pip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-weight:900;font-size:var(--fs-data);color:var(--text)}
 .hole-recent-pip.birdie,.hole-recent-pip.eagle{background:rgba(126,228,154,.16);border-color:rgba(126,228,154,.35);color:#9ef0b4}
 .hole-recent-pip.bogey{background:rgba(255,230,92,.1);border-color:rgba(255,230,92,.28);color:#ffe65c}
@@ -762,7 +776,6 @@ body::after{
 .gr-flag{right:-4px!important;top:-6px!important;color:var(--accent)!important;font-size:var(--fs-data)!important;text-shadow:0 0 10px rgba(186,255,103,.55)}
 .gr-word strong{font-size:var(--fs-subtitle)!important;letter-spacing:.13em!important;text-shadow:0 0 14px rgba(186,255,103,.10)}
 .gr-word small{font-size:var(--fs-data)!important;letter-spacing:.19em!important;color:#a9c1b5!important;margin-top:6px!important}
-.brand-meta{margin-top:6px!important;gap:6px!important}
 .giq-logo{
   border:1px solid rgba(186,255,103,.13);border-radius:16px;
   background:linear-gradient(180deg,rgba(16,38,28,.72),rgba(6,18,13,.35));
@@ -908,8 +921,8 @@ body::after{
 .app-shell{max-width:1180px;padding:16px 20px 108px}
 
 .topbar{
-  min-height:76px;
-  padding:13px 18px;
+  min-height:60px;
+  padding:10px 18px;
   margin-bottom:14px;
   border:1px solid rgba(199,255,102,.17);
   border-radius:16px;
@@ -941,7 +954,6 @@ body::after{
 .gr-flag{color:var(--accent2)!important;text-shadow:0 0 10px rgba(67,180,255,.5)}
 .gr-word strong{font-size:var(--fs-title)!important;letter-spacing:.15em!important;color:#f5faf7}
 .gr-word small{font-size:var(--fs-data)!important;letter-spacing:.22em!important;color:#9eb4aa!important}
-.brand-meta{margin-top:6px!important;letter-spacing:.10em;text-transform:uppercase}
 .giq-logo{
   font-size:var(--fs-title)!important;
   border:1px solid rgba(199,255,102,.15)!important;
@@ -1054,14 +1066,13 @@ input:focus,select:focus,textarea:focus,.chat-input:focus,.pregame-course-select
 
 @media(max-width:760px){
   .app-shell{padding:10px 10px 100px!important}
-  .topbar{grid-template-columns:minmax(0,1fr) auto!important;padding:10px 11px!important;border-radius:12px!important;min-height:62px!important}
+  .topbar{grid-template-columns:minmax(0,1fr) auto!important;padding:10px 11px!important;border-radius:12px!important;min-height:52px!important}
   .topbar-left{min-width:0}
   .topbar-right{grid-column:2;grid-row:1;align-self:center}
   .giq-logo{display:none!important}
   .gr-mark{width:44px!important;height:44px!important;border-radius:10px!important}
   .gr-word strong{font-size:var(--fs-data)!important;letter-spacing:.12em!important}
   .gr-word small{display:none!important}
-  .brand-meta{font-size:var(--fs-data)!important;margin-top:4px!important}
   .global-course-bar{top:4px!important;padding:9px 10px!important;border-radius:11px!important}
   .card,.hero,.chart-card,.dialog-card,.auth-card,.direction-card,.tendency-card,.hole-card{border-radius:12px!important}
   .hero{padding:18px!important}
@@ -1285,7 +1296,7 @@ body::after{
   letter-spacing:.06em!important;
   text-transform:uppercase;
 }
-.eyebrow,.brand-meta,.metric-label,.nav-item small{
+.eyebrow,.metric-label,.nav-item small{
   letter-spacing:.16em!important;
   text-transform:uppercase;
 }
@@ -1561,7 +1572,7 @@ body::before,body::after{opacity:0!important}
   font-family:var(--font-display)!important;
   letter-spacing:.04em!important;
 }
-.eyebrow,.brand-meta,.metric-label,.nav-item small,.gr-word small,
+.eyebrow,.metric-label,.nav-item small,.gr-word small,
 .global-course-label .eyebrow,.section-head .eyebrow{
   font-family:var(--font-stencil)!important;
   font-weight:600!important;
@@ -1706,7 +1717,7 @@ body::before,body::after{opacity:0!important}
 .gr-mission-title,.gr-event-name,.brand-title,.auth-logo,.gr-word strong,
 .metric,.score-big,.gr-eagle-spotlight-name,.gr-eagle-spotlight-count,
 .gr-eagle-total,.gr-birdie-total,.gr-standings-pts{font-size:var(--fs-title)!important;font-family:var(--font-display)!important;font-weight:600!important}
-.eyebrow,.brand-meta,.metric-label,.gr-standings-title,.gr-war-standings-label,
+.eyebrow,.metric-label,.gr-standings-title,.gr-war-standings-label,
 .gr-eagle-spotlight-label,.gr-eagle-board-label,.gr-hq-mode-tag{font-size:var(--fs-subtitle)!important;font-family:var(--font-stencil)!important}
 .button,.game-key-group strong,.gr-platoon-subtab,.key strong,.course-stat strong,.pregame-stat strong{font-size:var(--fs-subtitle)!important;font-family:var(--font-body)!important}
 .muted,small,.game-key-pill,.course-stat span,.course-stat-row .row-label,.pregame-course-meta,
@@ -1765,7 +1776,6 @@ body::before,body::after{opacity:0!important}
     <header class="topbar">
       <div class="topbar-left">
         <div class="gr-brand" aria-label="Golf Recon"><div class="gr-mark"><span class="gr-cross">GR</span><span class="gr-flag">⌖</span></div><div class="gr-word"><strong>GOLF RECON</strong><small>SCOUT · PLAN · PLAY · IMPROVE</small></div></div>
-        <div class="brand-meta"><span>V16.4</span><span id="syncPill" class="sync-pill"><span class="sync-dot"></span><span id="syncText">Syncing</span></span></div>
       </div>
 
       <div class="giq-logo" aria-label="GR">
@@ -1787,6 +1797,7 @@ body::before,body::after{opacity:0!important}
       </div>
     </header>
 
+    <div id="syncPill" role="status" aria-live="polite"><span id="syncText">Syncing</span></div>
     <div class="global-course-bar">
       <div class="global-course-label">
         <span class="eyebrow">COURSE</span>
@@ -1883,7 +1894,7 @@ body::before,body::after{opacity:0!important}
         <div class="edit-note">Changing gross score here does not rewrite the hole-by-hole scorecard. Use it only to correct an import-level error.</div>
         <button id="backfillFromEdit" class="button secondary backfill-launch" type="button">Add / Backfill Stats from Screenshots</button>
         <div class="dialog-actions split">
-          <button id="deleteEditRound" class="button danger" type="button">Delete Round</button>
+          <button id="deleteEditRound" class="button danger" type="button">Archive Round</button>
           <div class="dialog-actions-right">
             <button id="cancelEditRound" class="button secondary" type="button">Cancel</button>
             <button id="saveEditRound" class="button primary" type="button">Save Changes</button>
@@ -1937,11 +1948,11 @@ const SUPABASE_PUBLISHABLE_KEY='sb_publishable_iH2PBfgEpQ4ZhJ-x410_0Q_wqkw3yvg';
 
 const AUTH_STORAGE_KEY='golfreconAuthSessionV1';
 const AUTH_USER_KEY='golfreconAuthUserV1';
-const DB_CACHE_KEY='golfreconDbCacheV1';
+const DB_CACHE_KEY='golfreconDbCacheV2';
 let authSession=null;
 let authMode='signin';
 
-let pendingImport=null;
+let pendingImport=null,roundRequestId=null;
 
 const db = {player:{id:null,name:"Golfer",username:"",handicap:null},swingThoughts:{driver:[],irons:[],chipping:[],putting:[]},courses:[],rounds:[],puttingDetails:[],clubStats:[]};
 function saveDbCache(){
@@ -2276,7 +2287,7 @@ function applyParsedScorecardToRound(r,parsed){
   const holes=Number(r.holes)||cc?.holeNumbers?.length||hd.length||18;
   const arr=(key)=>Array.from({length:holes},(_,i)=>{
     const hn=Number(cc?.holeNumbers?.[i]??i+1);
-    const h=hd.find(x=>Number(x.hole)===hn)||hd[i];
+    const h=hd.find(x=>Number(x.hole)===hn)||(hd.some(x=>x.hole!=null)?null:hd[i]);
     return h?.[key]??null;
   });
   const boolArr=(key)=>arr(key).map(v=>v===true||v===1?1:v===false||v===0?0:null);
@@ -2325,6 +2336,11 @@ function applyParsedDirectionsToRound(r,parsed){
     const nums=cc?.holeNumbers||Array.from({length:r.holes||hd.length},(_,i)=>i+1);
     const fwDirs=nums.map(n=>holeDirection(hd.find(h=>Number(h.hole)===Number(n)),'fairway'));
     const girDirs=nums.map(n=>holeDirection(hd.find(h=>Number(h.hole)===Number(n)),'gir'));
+    r.recordedShots??={};
+    for(const type of ['fairway','gir']){
+      const marks=nums.map(n=>holeDirection(hd.find(h=>Number(h.hole)===Number(n)),type,true));
+      r.recordedShots[type]=fillBlankArray(r.recordedShots[type],marks);
+    }
     const nextFw=fillBlankArray(r.fairwayDirections,fwDirs);
     const nextGir=fillBlankArray(r.girDirections,girDirs);
     if(JSON.stringify(nextFw)!==JSON.stringify(r.fairwayDirections||[])){r.fairwayDirections=nextFw;changed=true}
@@ -2338,13 +2354,8 @@ function applyDirectionalDataFromImports(imports){
   for(const row of (imports||[])){
     const pr=row?.parsed?.round||row?.parsed;
     if(!pr)continue;
-    let r=db.rounds.find(x=>String(x.supabaseImportId||'')===String(row.id||''));
-    if(!r){
-      r=db.rounds.find(x=>{
-        const c=course(x.courseId);
-        return String(x.date||'')===String(pr.date||'') && Number(x.gross)===Number(pr.gross_score??pr.gross) && normalizeCourseName(c?.name||c?.baseName)===normalizeCourseName(pr.course_name);
-      });
-    }
+    const r=row.round_id?db.rounds.find(x=>x.id===row.round_id):
+      db.rounds.find(x=>row.id&&x.supabaseImportId===row.id);
     if(!r)continue;
     applyParsedDirectionsToRound(r,row.parsed||pr);
   }
@@ -2505,7 +2516,10 @@ function holeMemory(courseId){
   const c=course(courseId), rounds=roundsFor(courseId);
   if(!c?.pars?.length || c.pars.some(p=>!Number.isFinite(p)))return [];
   return c.pars.map((par,i)=>{
-    const vals=rounds.map(r=>({score:r.scores[i],fw:r.fairways?.[i],gir:r.gir?.[i],putts:r.putts?.[i],chips:r.chips?.[i]})).filter(x=>x.score!=null);
+    const vals=rounds.filter(r=>Number(r.scores?.[i])>0).map(r=>({
+      date:r.date,score:r.scores[i],fw:r.fairways?.[i],gir:r.gir?.[i],putts:r.putts?.[i],chips:r.chips?.[i],
+      fairway:historyShot(r,i,'fairway'),green:historyShot(r,i,'gir')
+    }));
     if(!vals.length) return null;
     const scores=vals.map(v=>v.score), over=scores.map(s=>s-par), avgScore=avg(scores);
     const doubleRate=Math.round(100*over.filter(x=>x>=2).length/scores.length);
@@ -2518,7 +2532,7 @@ function holeMemory(courseId){
     const bogeyPlusRate=Math.round(100*over.filter(x=>x>=1).length/scores.length);
     return {
       hole:c.holeNumbers?.[i]??i+1,par,played:scores.length,avgScore,stdev:stddev(scores),
-      best:Math.min(...scores),worst:Math.max(...scores),recent:scores,
+      best:Math.min(...scores),worst:Math.max(...scores),recent:scores,history:vals.slice(0,8).reverse(),
       fw:pct(fwVals),gir:pct(girVals),putts:avg(vals.map(v=>v.putts).filter(v=>v!=null)),
       doubleRate,birdieRate,bogeyPlusRate,risk,strategy,fwDir,girDir
     };
@@ -2644,8 +2658,7 @@ async function setGlobalCourse(id){
     repairKnownCourseLabels();
     ensureCoursesForOrphanRounds();
     consolidateDuplicateCourses();
-    try{repairMissionRoundHoleCounts()}catch(e){console.warn('Mission round hole repair failed',e)}
-    try{await scrubCorruptRoundTotals()}catch(e){console.warn('Corrupt round scrub failed',e)}
+
     if(!db.courses.some(c=>c.id===id)) state.selectedCourseId=db.courses[0]?.id||null;
     if(state.gameCourseId!=='all') state.gameCourseId=state.selectedCourseId;
     if(state.roundCourseId!=='all') state.roundCourseId=state.selectedCourseId;
@@ -2658,11 +2671,12 @@ async function setGlobalCourse(id){
 
 
 function holeLastRound(courseId,holeNumber){
-  const c=course(courseId), r=roundsFor(courseId)[0];
-  if(!r)return null;
+  const c=course(courseId);
+  if(!c)return null;
   const nums=c.holeNumbers||c.pars.map((_,j)=>j+1);
-  const i=nums.indexOf(holeNumber);
-  if(i<0)return null;
+  const i=nums.map(Number).indexOf(Number(holeNumber));
+  const r=roundsFor(courseId).find(row=>Number(row.scores?.[i])>0);
+  if(!r)return null;
   return {score:r.scores?.[i]??null,fw:r.fairways?.[i]??null,gir:r.gir?.[i]??null,putts:r.putts?.[i]??null};
 }
 function usefulHoleInsight(h){
@@ -2713,18 +2727,47 @@ function holePlayCall(h){
   if(h.doubleRate>=30)meta.push(`${h.doubleRate}% doubles`);
   return {line:bits.join(' · '),meta:meta.join(' · ')};
 }
+// Keep the reported arrow distinct from the historical short-miss fallback used in trends.
+function historyShot(r,i,type){
+  const fairway=type==='fairway';
+  const flag=binaryStatValue((fairway?r.fairways:r.gir)?.[i]);
+  const reported=r.recordedShots?.[type]?.[i];
+  if(reported)return reported;
+  const dir=normalizeDirection((fairway?r.fairwayDirections:r.girDirections)?.[i]);
+  if(flag===1)return 'hit';
+  if(dir==='short'&&flag===0)return 'miss';
+  return dir||(flag===0?'miss':null);
+}
+function historyMark(dir){
+  const label=({hit:'Hit',miss:'Miss, direction unknown',left:'Left',right:'Right',long:'Long',short:'Short'})[dir]||'No data';
+  const mark=dir==='miss'?'×':directionMark(dir);
+  return `<span class="shot-mark ${dir==='hit'?'shot-hit':!dir?'shot-empty':''}" role="img" aria-label="${label}" title="${label}">${mark}</span>`;
+}
+function holeHistoryHtml(h){
+  const rounds=h?.history||[];
+  if(!rounds.length)return '<div class="muted">No scored history on this hole yet.</div>';
+  const dates=rounds.map(r=>{
+    const full=String(r.date||'').slice(0,10);
+    const parts=full.split('-');
+    const date=parts.length===3?Number(parts[1])+'/'+Number(parts[2]):'—';
+    return `<th scope="col" title="${safeText(full)}" aria-label="${safeText(full)}">${date}</th>`;
+  });
+  const row=(name,render)=>`<tr><th scope="row">${name}</th>${rounds.map(r=>`<td>${render(r)}</td>`).join('')}</tr>`;
+  return `<div class="hole-history-title"><div class="eyebrow">Recent rounds</div><small>Latest on right →</small></div>
+    <div class="hole-history-scroll"><table class="hole-history" dir="ltr" style="min-width:${57+rounds.length*34}px" aria-label="Hole history, oldest to newest">
+    <thead><tr><th scope="col">Date</th>${dates.join('')}</tr></thead><tbody>
+    ${row('Score',r=>`<span class="hole-recent-pip ${scoreClass(r.score,h.par)}">${safeText(String(r.score))}</span>`)}
+    ${row('Putts',r=>safeText(String(r.putts??'—')))}
+    ${h.par===3?'':row('Fairway',r=>historyMark(r.fairway))}
+    ${row('Green',r=>historyMark(r.green))}
+    </tbody></table></div>
+    <div class="hole-history-key">✓ Hit · ← Left · → Right · ↑ Long · ↓ Short · × Miss · — No data</div>`;
+}
 /** Shared Hole Preview / Hole Insights stats panel. */
 function holePreviewStatsHtml(c,hole,h,last,{showDirections=true,yardageText=''}={}){
   const over=(h&&Number.isFinite(h.avgScore)&&Number.isFinite(h.par))?h.avgScore-h.par:null;
   const call=holePlayCall(h);
   const stat=(label,value,cls='')=>`<div class="hole-stat ${cls}"><strong>${value}</strong><span>${label}</span></div>`;
-  const recent=(h?.recent||[]).slice(0,8);
-  const recentHtml=recent.length
-    ?`<div class="hole-recent-strip" aria-label="Recent scores">${recent.map(s=>{
-        const cls=scoreClass(s,h.par);
-        return `<span class="hole-recent-pip ${cls}" title="Newer scores on the left">${s}</span>`;
-      }).join('')}</div>`
-    :`<div class="muted" style="font-size:var(--fs-data)">No scored history on this hole yet.</div>`;
   const dirGrid=showDirections?`<div class="hole-dir-grid">
       ${h?.par===3?'':directionGraphic('Off the tee',h?.fwDir,false,{compact:true,emptyHint:'Import a scorecard with fairway arrows to unlock tee miss trends.'})}
       ${directionGraphic('Approach',h?.girDir,true,{compact:true,emptyHint:'Import a scorecard with GIR arrows to unlock green miss trends.'})}
@@ -2752,8 +2795,7 @@ function holePreviewStatsHtml(c,hole,h,last,{showDirections=true,yardageText=''}
       </div>
       ${dirGrid}
       <div class="hole-preview-block">
-        <div class="eyebrow">RECENT SCORES</div>
-        ${recentHtml}
+        ${holeHistoryHtml(h)}
       </div>
       <div class="preview-read-card"><div class="eyebrow">RECON READ</div><p>${safeText(holeReconRead(h))}</p></div>
     </div>`;
@@ -3838,7 +3880,7 @@ function coursePreviewView(){
 }
 
 const PLATOON_LOCAL_KEY='golfreconPlatoonV1411';
-let platoonSyncTimer=null,platoonSyncBusy=false,platoonSyncError='';
+let platoonSyncBusy=false,platoonSyncError='';
 function platoonDefault(){
   const chief=db.player?.name||db.player?.username||'Golfer';
   return {id:'my-time-local',name:'My Time',motto:"It's Not About The Golf",logoData:'',season:new Date().getFullYear(),visibility:'Private',chief,coChief:'',members:[
@@ -3871,7 +3913,7 @@ function loadPlatoonLocal(){
       const out=window.grEnsureMyTimeMasters2026(p);
       if(out?.changed){
         try{localStorage.setItem(PLATOON_LOCAL_KEY,JSON.stringify(p))}catch{}
-        try{queuePlatoonServerSave(p)}catch{}
+
       }
     }catch{}
   }
@@ -3884,72 +3926,119 @@ function writePlatoonLocal(p){
   try{
     const toStore=typeof window.grPreparePlatoonForLocalWrite==='function'?window.grPreparePlatoonForLocalWrite(p):p;
     localStorage.setItem(PLATOON_LOCAL_KEY,JSON.stringify(toStore));
-  }catch(e){console.warn('writePlatoonLocal failed',e)}
+  }catch(e){console.warn('writePlatoonLocal failed',e);return false}
 }
-function savePlatoonLocal(p,push=true){writePlatoonLocal(p);render();if(push)queuePlatoonServerSave(p)}
-function queuePlatoonServerSave(p){
-  if(window.grTestEnvActive){console.warn('[gr-test-env] Platoon server save skipped (TEST build)');return}
-  clearTimeout(platoonSyncTimer);platoonSyncTimer=setTimeout(()=>pushPlatoonServer(p),250)
+let platoonEpoch=0,platoonPending=0,platoonTail=Promise.resolve(),platoonBlocked=false;
+const platoonDirtyKey=PLATOON_LOCAL_KEY+'-unsynced';
+function hasPendingPlatoon(){
+  try{return !!localStorage.getItem(platoonDirtyKey)}catch{return false}
 }
-async function pushPlatoonServer(p){
-  if(window.grTestEnvActive){console.warn('[gr-test-env] Platoon server push skipped (TEST build)');return}
-  try{
-    const snapshot=typeof window.grSnapshotPlatoonForServer==='function'?window.grSnapshotPlatoonForServer(p):p;
-    const out=await callPlatoonFunction({action:'save_state',snapshot});
-    if(out?.platoon){
-      let merged=typeof window.grMergeHqMetaPreserve==='function'?window.grMergeHqMetaPreserve(out.platoon,p):Object.assign({},out.platoon,{hqMeta:out.platoon.hqMeta||p.hqMeta});
-      if(typeof window.grPreserveClientPlatoonFields==='function')merged=window.grPreserveClientPlatoonFields(merged,p);
-      if(typeof window.grHydrateBlogPhotos==='function')window.grHydrateBlogPhotos(merged);
-      window.__grHqMetaServer=!!out.platoon.hqMetaSupported;
-      writePlatoonLocal(merged);
-    }
-    platoonSyncError='';
-    if(state.view==='groups')render();
-  }catch(e){
-    const msg=String(e?.message||e||'Platoon sync unavailable');
-    platoonSyncError=msg==='ROSTER_EMAIL_DUPLICATE'
-      ?'Each roster email must be unique.'
-      :msg==='ROSTER_EMAIL_ALREADY_LINKED'
-        ?'That email is already linked to another Golf Recon account.'
-        :msg;
-    if(state.view==='groups')render();
+function renderSync(){if(state.view==='groups')render()}
+function savePlatoonLocal(p,push=true){
+  if(writePlatoonLocal(p)===false){
+    platoonSyncError='Device storage full. Changes have not been saved.';
+    renderSync();
+    return Promise.resolve({error:platoonSyncError});
   }
+  const result=push&&!window.grTestEnvActive?queuePlatoonServerSave(p):Promise.resolve({local:true});
+  render();
+  return result;
 }
-async function syncPlatoonFromServer(){
-  if(platoonSyncBusy)return;
+function queuePlatoonServerSave(p){
+  if(window.grTestEnvActive)return Promise.resolve({local:true});
+  const snapshot=structuredClone(window.grSnapshotPlatoonForServer?.(p)||p);
+  if(!platoonPending&&hasPendingPlatoon())platoonBlocked=true;
+  const epoch=++platoonEpoch;
+  const previous=platoonPending?platoonTail:null;
+  platoonPending++;
+  try{localStorage.setItem(platoonDirtyKey,'1')}catch{}
+  platoonSyncError='Saving changes…';
+  const run=async()=>{
+    try{
+      const prior=previous?await previous:null;
+      if(prior?.error||platoonBlocked)throw new Error(prior?.error||'Unsynced changes. Review the local copy first.');
+      if(prior && prior.id===snapshot.serverId && prior.base===snapshot.syncRevision){
+        snapshot.syncRevision=prior.revision;
+      }
+      if(!snapshot.syncRevision)throw new Error('PLATOON_STALE');
+      const out=await callPlatoonFunction({action:'save_state',snapshot});
+      const server=out?.platoon;
+      if(!server?.syncRevision||server.id!==snapshot.serverId)throw new Error('Missing server confirmation.');
+      const partial=out.personalRounds?.errors?.length||0;
+      if(epoch===platoonEpoch){
+        let merged=window.grMergeHqMetaPreserve?.(server,p)||server;
+        merged=window.grPreserveClientPlatoonFields?.(merged,p)||merged;
+        merged.syncRevision=server.syncRevision;
+        window.grHydrateBlogPhotos?.(merged);
+        if(writePlatoonLocal(merged)===false)throw new Error("Device storage full after server save.");
+        try{localStorage.removeItem(platoonDirtyKey)}catch{}
+        platoonSyncError=partial?'Mission saved. '+partial+' personal round updates need review.':'';
+      }
+      if(epoch===platoonEpoch&&out.personalRounds?.saved>0){
+        refreshPersonalRounds(epoch).catch(e=>console.warn('Refresh deferred',e));
+      }
+      p.syncRevision=server.syncRevision;
+      return {id:server.id,base:prior?.base||snapshot.syncRevision,revision:server.syncRevision,partial};
+    }catch(e){
+      const msg=String(e?.message||e);
+      platoonBlocked=true;
+      platoonSyncError=/PLATOON_STALE|PLATOON_BUSY/.test(msg)
+        ?'The server copy changed or is busy. Changes are unconfirmed. Review before reloading.'
+        :'Save unconfirmed. '+msg;
+      return {error:platoonSyncError};
+    }finally{
+      platoonPending--;
+      if(epoch===platoonEpoch)renderSync();
+    }
+  };
+  platoonTail=run();
+  return platoonTail;
+}
+async function refreshPersonalRounds(epoch){
+  const result=await callImportFunction({action:'bootstrap'});
+  if(epoch!==platoonEpoch||!Array.isArray(result?.rounds))return;
+  for(const k of ['rounds','archivedRounds','courses','puttingDetails']){
+    if(Array.isArray(result[k]))db[k]=result[k];
+  }
+  saveDbCache();
+  if(state.view==='rounds')render();
+}
+function pushPlatoonServer(p){return queuePlatoonServerSave(p)}
+async function reviewPlatoonCopy(){
+  if(platoonPending||window.grTestEnvActive)return;
+  // Keep a recovery copy before replacing a failed local edit.
+  if(!confirm('Save a recovery copy on this device and load the latest server version?'))return;
+  try{
+    const copy=localStorage.getItem(PLATOON_LOCAL_KEY);
+    if(!copy)throw new Error('Local copy unavailable');
+    localStorage.setItem(platoonDirtyKey+'-recovery-'+Date.now(),copy);
+    await syncPlatoonFromServer(true);
+  }catch(e){platoonSyncError=String(e.message);renderSync()}
+}
+async function syncPlatoonFromServer(review=false){
+  if(window.grTestEnvActive||platoonSyncBusy||platoonPending)return;
+  if(!review&&(platoonBlocked||hasPendingPlatoon())){
+    platoonSyncError='Unconfirmed local changes. Review before loading the server copy.';
+    renderSync();return;
+  }
+  const epoch=platoonEpoch;
   platoonSyncBusy=true;
   try{
-    const localBefore=loadPlatoonLocal();
-    const out=await callPlatoonFunction({action:'bootstrap',snapshot:localBefore});
-    if(out?.platoon){
-      let merged=typeof window.grMergeHqMetaPreserve==='function'?window.grMergeHqMetaPreserve(out.platoon,localBefore):Object.assign({},out.platoon,{hqMeta:out.platoon.hqMeta||localBefore.hqMeta});
-      if(typeof window.grPreserveClientPlatoonFields==='function')merged=window.grPreserveClientPlatoonFields(merged,localBefore);
-      if(typeof window.grHydrateBlogPhotos==='function')window.grHydrateBlogPhotos(merged);
-      if(typeof window.grHydrateAllScorecardSeeds==='function')window.grHydrateAllScorecardSeeds(merged);
-      // Rebuild cup tallies from Mission uploads after sync (dedupe twin imports).
-      if(typeof window.grRunMyTimeCupRepair==='function')window.grRunMyTimeCupRepair(merged,{push:false});
-      else if(typeof window.grAuditAndRepairMyTimeCup==='function')window.grAuditAndRepairMyTimeCup(merged);
-      window.__grHqMetaServer=!!out.platoon.hqMetaSupported;
-      writePlatoonLocal(merged);
-      try{
-        if(typeof window.grLockerPhotosNeedServerPush==='function'
-          &&window.grLockerPhotosNeedServerPush(merged,out.platoon)
-          &&typeof queuePlatoonServerSave==='function'){
-          queuePlatoonServerSave(merged);
-        }
-      }catch(e){console.warn('Locker photo re-push skipped',e)}
-      // Cadet claimed/linked: pull their mission scorecards into THEIR personal rounds.
-      try{
-        if(typeof claimAndPersistMissionRounds==='function')await claimAndPersistMissionRounds(merged);
-        else if(typeof persistClaimedPersonalRoundsFromPlatoon==='function')await persistClaimedPersonalRoundsFromPlatoon(merged);
-      }catch(e){console.warn('Mission → Rounds claim after platoon sync failed',e)}
-    }
+    const local=loadPlatoonLocal();
+    const out=await callPlatoonFunction({action:'bootstrap',snapshot:local});
+    if(epoch!==platoonEpoch||platoonPending)return;
+    if(!out?.platoon?.syncRevision)throw new Error('Server revision unavailable.');
+    let merged=review?out.platoon:(window.grMergeHqMetaPreserve?.(out.platoon,local)||out.platoon);
+    if(!review)merged=window.grPreserveClientPlatoonFields?.(merged,local)||merged;
+    merged.syncRevision=out.platoon.syncRevision;
+    window.grHydrateBlogPhotos?.(merged);
+    window.__grHqMetaServer=!!out.platoon.hqMetaSupported;
+    if(writePlatoonLocal(merged)===false)throw new Error('Device storage full.');
+    if(review){localStorage.removeItem(platoonDirtyKey);platoonBlocked=false}
     platoonSyncError='';
-    if(state.view==='groups')render();
   }catch(e){
-    platoonSyncError=String(e?.message||e||'Platoon sync unavailable');
-    if(state.view==='groups')render();
-  }finally{platoonSyncBusy=false}
+    if(epoch===platoonEpoch)platoonSyncError=String(e?.message||e);
+  }finally{platoonSyncBusy=false;if(epoch===platoonEpoch)renderSync()}
 }
 function platoonRoleLabel(r){return r==='chief'?'Platoon Chief':r==='co_chief'?'Co-Chief':r==='member'?'Member':'Cadet'}
 function platoonMissionTypeLabel(v){return v==='war'?'War':v==='battle'?'Battle':'Skirmish'}
@@ -4083,6 +4172,7 @@ async function callPlatoonFunction(payload,retryOrOpts=true){
       err.name='AbortError';
       throw err;
     }
+    if(payload.action==='save_state')throw new Error('Network interrupted. Server confirmation unavailable.');
     const detail=String(e?.message||e||'').trim();
     // Mobile browsers often surface oversized/interrupted POSTs as generic TypeError: Failed to fetch.
     if(/failed to fetch|networkerror|load failed/i.test(detail)){
@@ -4284,25 +4374,12 @@ function openMissionImport(id){
       if(typeof window.grUpsertGuestPool==='function')window.grUpsertGuestPool(p,name,{aliases});
     }
     if(typeof window.grAttachScorecardSeeds==='function')window.grAttachScorecardSeeds(m,p);
-    savePlatoonLocal(p);d.close();
-    // Pull this member's Mission totals into personal Rounds (hole detail can be filled later).
-    Promise.resolve().then(async()=>{
-      try{
-        let claimed=0;
-        if(typeof claimAndPersistMissionRounds==='function'){
-          const claim=await claimAndPersistMissionRounds(p);
-          claimed=Number(claim?.claimed||0)||0;
-        }else if(typeof window.grClaimMissionScorecardsIntoPersonalDb==='function'){
-          const claim=window.grClaimMissionScorecardsIntoPersonalDb(p);
-          claimed=Number(claim?.claimed||0)||0;
-          if(claimed&&typeof writePlatoonLocal==='function')writePlatoonLocal(p);
-        }
-        if(claimed&&typeof render==='function')render();
-        if(claimed){
-          try{alert(`Saved Mission results.\nYour totals are in Rounds (fill hole details anytime). Linked Platoon members get their personal rounds on the next sync.`)}catch{}
-        }
-      }catch(e){console.warn('Mission → Rounds claim after import failed',e)}
-    });
+    savePlatoonLocal(p).then(ack=>{
+      if(ack?.error||(!ack?.local&&!ack?.revision))return alert(ack?.error||'Save unconfirmed.');
+      d.close();
+      if(ack.local)return alert('Preview saved on this device only.');
+      if(ack.partial)alert('Mission saved. '+ack.partial+' personal round updates need review.');
+    }).catch(e=>alert(e.message));
   };
   btn.onclick=async()=>{
     const files=[...input.files];if(!files.length){out.innerHTML='<div class="platoon-notice">Add at least one screenshot.</div>';return}
@@ -4611,6 +4688,12 @@ function personalRoundScorecardHtml(r){
     putts:r.putts||[]
   });
 }
+async function restoreArchivedRound(id){
+  try{
+    await callImportFunction({action:'restore',id});
+    await bootstrapGolfRecon();
+  }catch(e){alert(e.message)}
+}
 function roundsView(){
  const sorted=filteredRounds(),key=state.roundStat||'score',d=roundStatDefs[key];
  const courseChoices=db.courses.slice().sort((a,b)=>(a.baseName||a.name).localeCompare(b.baseName||b.name)||String(a.tees||'').localeCompare(String(b.tees||'')));
@@ -4631,6 +4714,7 @@ function roundsView(){
    </div>`;
  }).join('');
  return `<div class="section-head"><div><div class="eyebrow">ROUND DATABASE</div><h2>${selectedCourse?(selectedCourse.baseName||selectedCourse.name):'All courses'} · ${sorted.length} round${sorted.length===1?'':'s'}</h2></div></div>
+ ${db.archivedRounds?.length?`<details class="card"><summary>Archived rounds (${db.archivedRounds.length})</summary>${db.archivedRounds.map(r=>`<p>${safeText(r.date)} · ${safeText(course(r.courseId)?.name||r.courseId)} · ${safeText(r.gross??'—')} <button class="button secondary" onclick="restoreArchivedRound('${safeText(r.id)}')">Restore</button></p>`).join('')}</details>`:''}
  <div class="game-filter-label">Course scope</div>
  <div class="scope-toggle">
    <button class="filter-tab ${state.roundCourseId==='all'?'':'active'}" data-round-scope="selected">Selected course</button>
@@ -4662,7 +4746,8 @@ function gameSelectedPutting(){
     const pn=puttingCourseNameForCourse(c);
     if(pn)allowed.add(`${r.date}|${pn}`);
   });
-  return db.puttingDetails.filter(p=>allowed.has(`${p.date}|${p.course}`));
+  const ids=new Set(rs.map(r=>r.id));
+  return db.puttingDetails.filter(p=>p.roundId?ids.has(p.roundId):allowed.has(`${p.date}|${p.course}`));
 }
 function weightedDistributionFromRounds(rs,key){
   const use=rs.filter(r=>r[key]);
@@ -4970,7 +5055,7 @@ function missingRoundStats(r){
       if(!hit && !d)girDir++;
     }
   }
-  const puttingKnown=new Set(db.puttingDetails.filter(p=>p.date===r.date && normalizeCourseName(p.course)===normalizeCourseName(c?.name) && Number.isFinite(Number(p.distance))).map(p=>Number(p.hole)));
+  const puttingKnown=new Set(db.puttingDetails.filter(p=>(p.roundId?p.roundId===r.id:p.date===r.date && normalizeCourseName(p.course)===normalizeCourseName(c?.name)) && p.distance!=null && Number.isFinite(Number(p.distance))).map(p=>Number(p.hole)));
   const firstPutts=Math.max(0,n-puttingKnown.size);
   return {fw,gir,putts,firstPutts,fwDir,girDir,missDirs:fwDir+girDir};
 }
@@ -5247,7 +5332,7 @@ document.getElementById('backfillFromEdit').onclick=()=>{
 document.getElementById('deleteEditRound').onclick=async()=>{
   const id=document.getElementById('editImportId').value;
   if(!id)return;
-  if(!confirm('Delete this round from GolfRecon? This cannot be undone.'))return;
+  if(!confirm('Archive this round? You can restore it from Rounds.'))return;
   const btn=document.getElementById('deleteEditRound');
   try{
     btn.disabled=true;btn.textContent='Deleting…';
@@ -5256,7 +5341,7 @@ document.getElementById('deleteEditRound').onclick=async()=>{
     await bootstrapGolfRecon();
   }catch(e){
     alert(e.message);
-    btn.disabled=false;btn.textContent='Delete Round';
+    btn.disabled=false;btn.textContent='Archive Round';
   }
 };
 
@@ -5356,11 +5441,15 @@ function normalizeDirection(v){
   )return 'short';
   return null;
 }
-function holeDirection(h,type){
+function holeDirection(h,type,reportOnly=false){
   const keys=type==='fairway'
     ?['fairway_direction','fairway_miss_direction','fh_direction','fairway_result_direction']
     :['gir_direction','gir_miss_direction','green_direction','gir_result_direction'];
-  for(const k of keys){const d=normalizeDirection(h?.[k]);if(d)return d}
+  for(const k of keys){
+    const raw=h?.[k], d=normalizeDirection(raw);
+    if(reportOnly&&d==='short'&&!/short|^s$|↓/i.test(String(raw).trim()))return 'miss';
+    if(d)return d;
+  }
   return null;
 }
 function distributionFromHoles(holes,type){
@@ -5530,7 +5619,7 @@ function authCallbackFromUrl(){
   return {session,type};
 }
 async function callImportFunction(payload,retry=true){
-  if(window.grTestEnvActive&&payload&&['save','update','delete','backfill','save_swing_thoughts'].includes(String(payload.action||''))){
+  if(window.grTestEnvActive&&payload&&['save','update','delete','restore','backfill','save_swing_thoughts'].includes(String(payload.action||''))){
     throw new Error(`Import action "${payload.action}" is disabled in the TEST build to protect production data.`);
   }
   const session=await ensureAuthSession();
@@ -5622,9 +5711,9 @@ function finishBootstrapUi(syncLabel='Synced',syncOk=true){
   repairKnownCourseLabels();
   ensureCoursesForOrphanRounds();
   consolidateDuplicateCourses();
-  try{repairMissionRoundHoleCounts()}catch(e){console.warn('Mission round hole repair failed',e)}
+
   try{collapseDuplicateMissionPersonalRounds()}catch(e){console.warn('Duplicate round collapse failed',e)}
-  try{scrubCorruptRoundTotals()}catch(e){console.warn('Corrupt round scrub failed',e)}
+
   setTopbarDisplayName(db.player.username||db.player.name||'golfer');
   let savedCourse=null;
   try{savedCourse=localStorage.getItem('golfreconSelectedCourseId')}catch{}
@@ -5681,6 +5770,7 @@ async function bootstrapGolfRecon(){
     db.swingThoughts=data.swingThoughts||db.swingThoughts;
     db.courses=data.courses||[];
     db.rounds=data.rounds||[];
+    db.archivedRounds=data.archivedRounds||[];
     db.puttingDetails=data.puttingDetails||[];
     db.clubStats=data.clubStats||[];
     saveDbCache();
@@ -5946,7 +6036,7 @@ function findCourseForImport(r){
   if(!clubKey)return null;
   const tee=teeIdentityKey(expanded.tees||r.tees);
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
-  const wantHoles=missionImport?18:(Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null);
+  const wantHoles=missionImport?missionRoundHoleCount(r):(Number(r.holes)||((r.holes_detail||r.hole_details||[]).length)||null);
   const sameClub=(db.courses||[]).filter(c=>{
     if(!c)return false;
     if(clubIdentityKey(c.baseName||c.name)!==clubKey)return false;
@@ -5985,11 +6075,12 @@ function findCourseForImport(r){
   return sameClub[0];
 }
 function createCourseFromImport(r){
+  if(window.grResultsOnly?.(r))return null;
   const hd=(r.holes_detail||r.hole_details||[]).slice().sort((a,b)=>Number(a.hole)-Number(b.hole));
   // Default to 18 when the scorecard shell is missing — still keep the course in the dropdown.
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
   // Mission rounds follow the 18-hole course. Other imports keep the scorecard length.
-  const holes=missionImport?18:(Number(r.holes)||hd.length||18);
+  const holes=missionImport?missionRoundHoleCount(r):(Number(r.holes)||hd.length||18);
   if(!r.course_name)return null;
   if(typeof window.grCleanCourseName==='function')r={...r,course_name:window.grCleanCourseName(r.course_name)};
   const expanded=expandTeeOnlyCourseName(r.course_name,r.tees);
@@ -6027,6 +6118,8 @@ function createCourseFromImport(r){
   return c;
 }
 function resolveCourseForImport(r){
+  if(window.grResultsOnly?.(r))return null;
+  if(r.course_id&&course(r.course_id)?.holeNumbers?.length===12)return course(r.course_id);
   return ensureCalusaCourseForImport(r) || findCourseForImport(r) || createCourseFromImport(r);
 }
 function importSignature(r){
@@ -6052,9 +6145,11 @@ function embeddedRoundSignatures(){
 }
 function findExistingRoundForParsed(pr){
   const r=pr?.round||pr;if(!r)return null;
-  if(r.missionFingerprint){
-    const byFp=db.rounds.find(x=>x.missionFingerprint&&String(x.missionFingerprint)===String(r.missionFingerprint));
+  const incoming=r.missionFingerprint||r.mission_fingerprint;
+  if(incoming){
+    const byFp=db.rounds.find(x=>x.missionFingerprint&&String(x.missionFingerprint)===String(incoming));
     if(byFp)return byFp;
+    if(incoming.includes("|v2:"))return null;
   }
   const wantedDate=String(r.date||r.played_on||'');
   const wantedGross=Number(r.gross_score??r.gross);
@@ -6077,6 +6172,7 @@ function missionSeedSignature(seed){
   ].join('|');
 }
 function findPersonalRoundForMissionSeed(seed){
+  if(window.grResultsOnly?.(seed))return null;
   if(!seed||typeof db==='undefined'||!Array.isArray(db?.rounds))return null;
   if(seed.fingerprint){
     const missionKey=`mission:${seed.fingerprint}`;
@@ -6089,6 +6185,7 @@ function findPersonalRoundForMissionSeed(seed){
       return byFp;
     }
   }
+  if(String(seed.fingerprint||"").includes("|v2:"))return null;
   if(seed.personal_round_id){
     const byId=db.rounds.find(r=>String(r.id)===String(seed.personal_round_id));
     if(byId)return byId;
@@ -6096,8 +6193,8 @@ function findPersonalRoundForMissionSeed(seed){
   const wantedDate=String(seed.date||'');
   const wantedGross=Number(seed.gross);
   const wantedNet=Number(seed.net);
-  const hasGross=Number.isFinite(wantedGross);
-  const hasNet=Number.isFinite(wantedNet);
+  const hasGross=seed.gross!=null&&Number.isFinite(wantedGross);
+  const hasNet=seed.net!=null&&Number.isFinite(wantedNet);
   return db.rounds.find(x=>{
     if(x.missionId&&seed.mission_id&&String(x.missionId)===String(seed.mission_id)){
       const cc=db.courses.find(c=>c.id===x.courseId);
@@ -6123,6 +6220,9 @@ function fillBlankArray(dst,src){
 function missionRoundHoleCount(seedOrRound){
   const explicit=Number(seedOrRound?.holes_count||seedOrRound?.course_holes);
   if(explicit===9)return 9;
+  const selected=seedOrRound?.course_id||seedOrRound?.courseId;
+  if(explicit===12||/-12-holes$/.test(selected||'')||
+      (selected&&typeof course==='function'&&course(selected)?.holeNumbers?.length===12))return 12;
   const holeRows=Array.isArray(seedOrRound?.holes)?seedOrRound.holes
     :(Array.isArray(seedOrRound?.holes_detail)?seedOrRound.holes_detail:[]);
   const maxHole=holeRows.reduce((n,h)=>Math.max(n,Number(h?.hole)||0),0);
@@ -6182,7 +6282,7 @@ function eighteenHoleCourseForMissionRound(r){
   return created;
 }
 function bindMissionRoundToEighteenHoleCourse(r){
-  if(!r||!missionishRound(r))return false;
+  if(!r||!missionishRound(r)||Number(r.holes)===12)return false;
   if(Number(r.holes)!==18&&missionRoundHoleCount({holes:(r.scores||[]).map((score,i)=>({hole:i+1,score}))})!==18)return false;
   const next=eighteenHoleCourseForMissionRound(r);
   if(!next||String(next.id)===String(r.courseId))return false;
@@ -6229,7 +6329,7 @@ function repairMissionRoundHoleCounts(){
   let changed=0;
   for(const r of (db.rounds||[])){
     if(!r||!missionishRound(r))continue;
-    const want=missionRoundHoleCount({holes:r.scores?.map((score,i)=>({hole:i+1,score}))});
+    const want=missionRoundHoleCount({...r,holes_count:r.holes===12?12:null});
     if(want===18&&(Number(r.holes)!==18||(r.scores||[]).length<18)){
       padRoundHoleArrays(r,18);
       changed++;
@@ -6241,7 +6341,7 @@ function repairMissionRoundHoleCounts(){
 }
 function missionSeedToParsed(seed){
   const holeRows=Array.isArray(seed?.holes)?seed.holes:[];
-  const holes=missionRoundHoleCount({holes:holeRows,gross:seed?.gross});
+  const holes=missionRoundHoleCount(seed);
   return {
     confidence:seed?.limited?0.55:1,
     round:{
@@ -6284,70 +6384,8 @@ function tagRoundFromMissionSeed(round,seed){
   return round;
 }
 
-/** Collapse twin Mission → personal Rounds (same date/course/score from duplicate uploads). */
-function collapseDuplicateMissionPersonalRounds(){
-  if(typeof db==='undefined'||!Array.isArray(db?.rounds)||!db.rounds.length)return {removed:0};
-  const missionish=r=>!!(
-    r?.missionFingerprint||r?.missionId||r?.mission_id||r?.limitedFromMission
-    ||/mission/i.test(String(r?.source||''))||r?.sourceKey&&String(r.sourceKey).startsWith('mission:')
-  );
-  const keyOf=r=>{
-    const date=String(r?.date||'');
-    if(!date)return '';
-    const cc=db.courses.find(c=>String(c.id)===String(r.courseId));
-    const raw=cc?.baseName||cc?.name||r?.courseName||r?.course_name||'';
-    const course=(typeof window.grCleanCourseName==='function'?window.grCleanCourseName(raw):raw)
-      .trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-    const gross=Number.isFinite(Number(r?.gross))?Number(r.gross):'';
-    // Same player, same day, same course, same score = one Mission round, even if hole counts differ.
-    if(missionish(r)||r?.missionFingerprint||r?.missionId)return `${date}|${course}|${gross}`;
-    return '';
-  };
-  const groups=new Map();
-  for(const r of db.rounds){
-    if(!missionish(r))continue;
-    const key=keyOf(r);
-    if(!key||key==='|||')continue;
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key).push(r);
-  }
-  const drop=new Set();
-  for(const list of groups.values()){
-    if(list.length<2)continue;
-    list.sort((a,b)=>{
-      const ah=filledHoleScoreCount(a),bh=filledHoleScoreCount(b);
-      if(bh!==ah)return bh-ah;
-      const as=a.supabaseImportId?1:0,bs=b.supabaseImportId?1:0;
-      if(bs!==as)return bs-as;
-      return String(a.createdAt||a.id||'').localeCompare(String(b.createdAt||b.id||''));
-    });
-    const keep=list[0];
-    padRoundHoleArrays(keep,18);
-    bindMissionRoundToEighteenHoleCourse(keep);
-    for(let i=1;i<list.length;i++){
-      const twin=list[i];
-      mergeRoundHoleArrays(keep,twin);
-      if(keep.net==null&&twin.net!=null)keep.net=twin.net;
-      if(keep.gross==null&&twin.gross!=null)keep.gross=twin.gross;
-      if(!keep.missionFingerprint&&twin.missionFingerprint)keep.missionFingerprint=twin.missionFingerprint;
-      if(!keep.missionId&&twin.missionId)keep.missionId=twin.missionId;
-      if(!keep.missionTitle&&twin.missionTitle)keep.missionTitle=twin.missionTitle;
-      if(!keep.supabaseImportId&&twin.supabaseImportId)keep.supabaseImportId=twin.supabaseImportId;
-      drop.add(twin.id);
-    }
-  }
-  if(!drop.size)return {removed:0};
-  const dropped=db.rounds.filter(r=>drop.has(r.id));
-  db.rounds=db.rounds.filter(r=>!drop.has(r.id));
-  try{if(typeof saveDbLocal==='function')saveDbLocal()}catch(e){console.warn('mission round collapse save',e)}
-  if(typeof callImportFunction==='function'&&!window.grTestEnvActive){
-    for(const twin of dropped){
-      if(!twin?.supabaseImportId)continue;
-      Promise.resolve(callImportFunction({action:'delete',id:twin.supabaseImportId})).catch(e=>console.warn('duplicate round delete failed',e));
-    }
-  }
-  return {removed:drop.size};
-}
+// Equal scores are not evidence of a duplicate. Keep the compatibility hook read-only.
+function collapseDuplicateMissionPersonalRounds(){return {removed:0}}
 window.grCollapseDuplicateMissionPersonalRounds=collapseDuplicateMissionPersonalRounds;
 
 /** Merge a mission scorecard seed into this device's personal rounds (blanks-only).
@@ -6355,19 +6393,21 @@ window.grCollapseDuplicateMissionPersonalRounds=collapseDuplicateMissionPersonal
  * date/course/gross, this tags it to the Mission instead of creating a second row.
  */
 function mergeMissionSeedIntoPersonal(seed,resultRow){
+  if(window.grResultsOnly?.(seed)||window.grResultsOnly?.(resultRow))return {claimed:false};
   if(!seed||typeof db==='undefined'||!Array.isArray(db.rounds))return {claimed:false};
   try{
-    const hasHoles=Array.isArray(seed.holes)&&seed.holes.some(h=>h&&Number.isFinite(Number(h.score)));
-    const hasTotals=Number.isFinite(Number(seed.gross))||Number.isFinite(Number(seed.net));
+    const hasHoles=Array.isArray(seed.holes)&&seed.holes.some(h=>h&&h.score!=null&&h.score!==""&&Number.isFinite(Number(h.score)));
+    const hasTotals=[seed.gross,seed.net].some(v=>v!=null&&v!==""&&Number.isFinite(Number(v)));
     // Totals-only Mission rows still create a personal Round (limited) so the
     // member can open Rounds and add hole detail later. Refuse empty / absurd shells.
     if(!hasHoles){
       if(!hasTotals)return {claimed:false,skipped:'empty'};
+      if(!seed.course_id&&seed.result_scope!=='single')return {claimed:false,skipped:'unconfirmed'};
       if(Number.isFinite(Number(seed.gross))&&Number(seed.gross)>=120)return {claimed:false,skipped:'corrupt-total'};
       seed={...seed,limited:true};
     }
     const fakeParsed=missionSeedToParsed(seed);
-    // Prefer an already-uploaded personal round (same day/course/score) before creating.
+    // Use stable links before any legacy score matching.
     let existing=findPersonalRoundForMissionSeed(seed)||findExistingRoundForParsed(fakeParsed);
     let created=false;
     if(!existing){
@@ -6391,6 +6431,7 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
     // Always map holes 1-18. A front-nine shell must not clip the back nine.
     const hd=fakeParsed.round.holes_detail||[];
     const holes=missionRoundHoleCount({holes:hd,gross:seed?.gross,holes_count:fakeParsed.round.holes});
+    if(holes===12&&(existing.scores||[]).slice(12).some(v=>v!=null))return {claimed:false,skipped:"length"};
     padRoundHoleArrays(existing,holes);
     bindMissionRoundToEighteenHoleCourse(existing);
     const arr=(key)=>Array.from({length:holes},(_,i)=>{
@@ -6420,73 +6461,14 @@ function mergeMissionSeedIntoPersonal(seed,resultRow){
   }
 }
 
-let missionClaimBusy=false;
-
-/** Persist newly claimed Mission rounds into the signed-in user's personal cloud Rounds. */
-async function persistClaimedMissionRounds(created){
-  if(!Array.isArray(created)||!created.length)return {saved:0};
-  if(typeof callImportFunction!=='function')return {saved:0,skipped:'no-import'};
-  if(window.grTestEnvActive)return {saved:0,skipped:'test-env'};
-  let saved=0;
-  for(const row of created){
-    const parsed=row?.parsed;if(!parsed?.round)continue;
-    try{
-      const existing=findPersonalRoundForMissionSeed(row.seed)||findExistingRoundForParsed(parsed);
-      // Already-saved Mission rounds still need a blanks-only backfill when the
-      // Mission later gained the back nine. Skipping here left Rounds on the front nine.
-      if(existing?.supabaseImportId||existing?.id){
-        const roundId=existing.id;
-        if(existing.supabaseImportId||/^[0-9a-f-]{36}$/i.test(String(roundId||''))){
-          await callImportFunction({action:'backfill',round_id:roundId,parsed});
-          saved++;
-          continue;
-        }
-      }
-      const result=await callImportFunction({action:'save',parsed});
-      if(result?.duplicate){
-        const nowExisting=findExistingRoundForParsed(parsed)||findPersonalRoundForMissionSeed(row.seed);
-        if(nowExisting)await callImportFunction({action:'backfill',round_id:nowExisting.id,parsed});
-      }
-      saved++;
-    }catch(e){
-      console.warn('Mission round persist failed',row?.seed?.fingerprint,e);
-    }
-  }
-  return {saved};
-}
-
-/** Claim this member's Mission hole scorecards into personal Rounds and persist. */
-async function claimAndPersistMissionRounds(p,{currentMemberId=null,missionId=null,missionIds=null}={}){
+// platoon-import owns cloud writes. The browser only projects the signed-in
+// member's results into the local view, including when opening an older cache.
+async function claimAndPersistMissionRounds(p,options={}){
+  if(p?.serverId&&!window.grTestEnvActive)return {claimed:0};
   if(!p||typeof window.grClaimMissionScorecardsIntoPersonalDb!=='function')return {claimed:0};
-  if(missionClaimBusy)return {claimed:0,skipped:'busy'};
-  missionClaimBusy=true;
-  try{
-    try{collapseDuplicateMissionPersonalRounds()}catch(e){console.warn('pre-claim round collapse',e)}
-    const claim=window.grClaimMissionScorecardsIntoPersonalDb(p,{currentMemberId,missionId,missionIds});
-    if(claim?.claimed&&typeof writePlatoonLocal==='function'){
-      try{writePlatoonLocal(p)}catch{}
-    }
-    let persist={saved:0};
-    // Prefer newly created rows; otherwise persist only this claim batch (scoped seeds).
-    const toPersist=(claim?.created?.length?claim.created:null)||(claim?.seeds||[]).filter(x=>x?.parsed);
-    if(toPersist.length){
-      persist=await persistClaimedMissionRounds(toPersist);
-      if(persist.saved){
-        try{
-          // Refresh personal rounds from cloud so Mission-tagged rows stick with import ids.
-          // Do not re-enter claimAndPersistMissionRounds (guarded by missionClaimBusy).
-          const data=await callImportFunction({action:'bootstrap'});
-          if(data?.rounds)db.rounds=data.rounds;
-          if(data?.courses)db.courses=data.courses;
-        }catch(e){console.warn('Post-claim bootstrap refresh failed',e)}
-      }
-    }
-    return {...claim,persist,saved:persist.saved||0};
-  }finally{
-    missionClaimBusy=false;
-  }
+  return window.grClaimMissionScorecardsIntoPersonalDb(p,options);
 }
-/** Alias used by older sync callers. */
+
 async function persistClaimedPersonalRoundsFromPlatoon(p){
   return claimAndPersistMissionRounds(p);
 }
@@ -6531,10 +6513,11 @@ window.grResolveCurrentPlatoonMemberId=resolveCurrentPlatoonMemberId;
 window.grMergeMissionSeedIntoPersonal=mergeMissionSeedIntoPersonal;
 window.grFindPersonalRoundForMissionSeed=findPersonalRoundForMissionSeed;
 window.grMissionSeedToParsed=missionSeedToParsed;
-window.grPersistClaimedMissionRounds=persistClaimedMissionRounds;
+
 window.grClaimAndPersistMissionRounds=claimAndPersistMissionRounds;
 
 function mergeImportedRound(parsed, importId){
+  if(window.grResultsOnly?.(parsed?.round))return {added:false,reason:"standings"};
   const r=parsed?.round;
   if(!r)return false;
   const c=resolveCourseForImport(r);
@@ -6548,6 +6531,8 @@ function mergeImportedRound(parsed, importId){
   ].join('|');
 
   const exists=db.rounds.some(x=>{
+    const fp=r.missionFingerprint||r.mission_fingerprint;
+    if(fp?.includes('|v2:'))return x.missionFingerprint===fp;
     const xc=db.courses.find(cc=>cc.id===x.courseId);
     return [
       x.date||'',
@@ -6560,7 +6545,7 @@ function mergeImportedRound(parsed, importId){
 
   const hd=r.holes_detail||[];
   const missionImport=/mission/i.test(String(r.source_app||r.source||''))||!!(r.mission_fingerprint||r.missionFingerprint);
-  const holes=missionImport?18:(r.holes || hd.length || c.holeNumbers?.length || 18);
+  const holes=missionImport?missionRoundHoleCount(r):(r.holes || hd.length || c.holeNumbers?.length || 18);
   const arr=(key)=>Array.from({length:holes},(_,i)=>{
     const holeNo=missionImport?(i+1):Number(c.holeNumbers?.[i]??i+1);
     const h=hd.find(x=>Number(x.hole)===holeNo) || (missionImport?null:hd[i]);
@@ -6636,42 +6621,6 @@ function mergeImportedRound(parsed, importId){
   });
   return {added:true,reason:'added',course:c};
 }
-async function syncSupabaseRounds(){
-  const pill=document.getElementById('syncPill'),txt=document.getElementById('syncText');
-  try{
-    if(txt)txt.textContent='Syncing';
-    if(pill){pill.classList.remove('ok','err')}
-    const result=await callImportFunction({action:'list'});
-    let added=0,unmapped=0;
-    const unmappedNames=[];
-    for(const row of result.imports||[]){
-      const merged=mergeImportedRound(row.parsed,row.id);
-      if(merged?.added)added++;
-      if(merged?.reason==='unmapped'){
-        unmapped++;
-        unmappedNames.push(merged.courseName);
-      }
-    }
-    db.rounds.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-    db.puttingDetails.sort((a,b)=>String(a.date).localeCompare(String(b.date))||Number(a.hole)-Number(b.hole));
-    if(unmapped){
-      if(pill)pill.classList.add('err');
-      if(txt)txt.textContent=`${unmapped} needs course`;
-      console.warn('GolfRecon imports needing course mapping:',unmappedNames);
-    }else{
-      if(pill)pill.classList.add('ok');
-      if(txt)txt.textContent=`Synced${added?` +${added}`:''}`;
-    }
-    render();
-    return {added,unmapped};
-  }catch(e){
-    if(pill)pill.classList.add('err');
-    if(txt)txt.textContent='Offline data';
-    console.warn('Supabase sync failed',e);
-    return {added:0,unmapped:0,error:e};
-  }
-}
-
 document.getElementById('analyzeImport').onclick=async()=>{
   const files=[...fileInput.files];
   if(!files.length){alert('Choose at least one screenshot.');return;}
@@ -6702,6 +6651,7 @@ document.getElementById('analyzeImport').onclick=async()=>{
       console.warn('Directional hole parser unavailable; continuing with standard round import.',e);
     }
     pendingImport=result;
+    roundRequestId=crypto.randomUUID();
     importReview.innerHTML=reviewHtml(result);
     uploadStep.style.display='none';reviewStep.style.display='';
   }catch(e){
@@ -6714,34 +6664,32 @@ document.getElementById('analyzeImport').onclick=async()=>{
 document.getElementById('saveImport').onclick=async()=>{
   if(!pendingImport)return;
   const r=pendingImport.round||pendingImport;
-  const existing=findExistingRoundForParsed(pendingImport);
+  if(window.grResultsOnly?.(r))return alert('Save tournament totals as standings only.');
+  if(!(r.holes_detail||[]).some(h=>Number(h.score)>0)){
+    if(!confirm('Confirm these totals are for one round at one course. For tournament totals, cancel and use standings only.'))return;
+    r.result_scope='single';
+  }
+  const sameDay=db.rounds.filter(x=>String(x.date)===String(r.date));
+  let existing=null;
+  if(sameDay.length){
+    const choices=sameDay.map((x,i)=>[String(i+1)+'.',course(x.courseId)?.name||x.courseId,x.holes+' holes','Gross '+(x.gross??'—'),x.source||'',String(x.id).slice(0,6)].join(' · '));
+    const answer=prompt(['Add to which round on '+r.date+'?',...choices,'Enter 0 only for a separate round. Cancel to leave everything unchanged.'].join('\n'));
+    if(answer==null)return;
+    if(!/^\d+$/.test(answer.trim())||Number(answer)>sameDay.length)return alert('Choose a listed number or 0.');
+    existing=sameDay[Number(answer)-1]||null;
+  }
   const btn=document.getElementById('saveImport');
   try{
     btn.disabled=true;
-    let targetId=existing?.id||null;
-    if(existing){
-      btn.textContent='Updating…';
-      await callImportFunction({action:'backfill',round_id:existing.id,parsed:pendingImport});
-      btn.textContent='Updated ✓';
-    }else{
-      btn.textContent='Saving…';
-      const result=await callImportFunction({action:'save',parsed:pendingImport});
-      if(result.duplicate){
-        const nowExisting=findExistingRoundForParsed(pendingImport);
-        if(nowExisting){
-          targetId=nowExisting.id;
-          btn.textContent='Updating…';
-          await callImportFunction({action:'backfill',round_id:nowExisting.id,parsed:pendingImport});
-          btn.textContent='Updated ✓';
-        }else{
-          throw new Error('This round already exists, but Golf Recon could not locate it for an update.');
-        }
-      }else btn.textContent='Saved ✓';
-    }
+    btn.textContent=existing?'Adding data…':'Saving…';
+    const result=await callImportFunction(existing?
+      {action:'backfill',round_id:existing.id,parsed:pendingImport}:
+      {action:'save',parsed:pendingImport,round_request_id:roundRequestId,separate:sameDay.length>0});
+    const targetId=result.round_id;
+    if(!targetId)throw Error('The server did not confirm a round ID.');
+    btn.textContent='Saved ✓';
     await bootstrapGolfRecon();
-    const local=targetId
-      ? (db.rounds.find(x=>String(x.id)===String(targetId))||findRoundAfterBackfill(targetId,pendingImport))
-      : findExistingRoundForParsed(pendingImport);
+    const local=db.rounds.find(x=>String(x.id)===String(targetId));
     if(local){
       applyParsedScorecardToRound(local,pendingImport);
       if(ensureImpliedDirections(local))persistRoundDirectionPatch(local);
@@ -6749,7 +6697,17 @@ document.getElementById('saveImport').onclick=async()=>{
       try{if(typeof saveDbCache==='function')saveDbCache()}catch{}
       render();
     }
-    setTimeout(()=>{try{dlg.close()}catch{}},200);
+    setTimeout(()=>{
+      btn.disabled=false;
+      btn.textContent='Save Round';
+      if(pendingImport && (pendingImport.round||pendingImport)===r){
+        pendingImport=null;
+        fileInput.value='';
+        fileList.textContent='';
+        document.getElementById('importNote').value='';
+        dlg.close();
+      }
+    },200);
   }catch(e){
     alert(e.message);
     btn.disabled=false;btn.textContent='Save Round';
@@ -6833,13 +6791,13 @@ initializeAuth();
 
 </script>
   <script src="platoon-recap-shared.js?v=253"></script>
-  <script src="platoon-mission-core.js?v=252"></script>
+  <script src="platoon-mission-core.js?v=303"></script>
   <script src="platoon-hq-records.js?v=245"></script>
-  <script src="platoons-v15-real.js?v=254"></script>
-  <script src="mytime-masters-2026-seed.js?v=1"></script>
-  <script src="dev-mobile-pregame-form-core.js?v=7"></script>
-  <script src="dev-v15.5-results.js?v=191"></script>
-<script src="past-mission-import.js?v=251"></script>
+  <script src="platoons-v15-real.js?v=303"></script>
+  <script src="mytime-masters-2026-seed.js?v=2"></script>
+  <script src="dev-mobile-pregame-form-core.js?v=301"></script>
+  <script src="dev-v15.5-results.js?v=302"></script>
+<script src="past-mission-import.js?v=302"></script>
 <script src="mission-delete.js?v=4"></script>
 </body>
 </html>
