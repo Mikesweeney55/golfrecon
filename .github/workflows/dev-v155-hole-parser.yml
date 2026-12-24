@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - supabase/functions/platoon-import/**
+      - supabase/functions/_shared/**
+      - .github/workflows/dev-v155-hole-parser.yml
   workflow_dispatch:
 
 permissions:
@@ -16,8 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
@@ -26,9 +26,9 @@ jobs:
           grep -q 'const holeDetailSchema=' supabase/functions/platoon-import/index.ts
           grep -q 'async function parseHoleDetails' supabase/functions/platoon-import/index.ts
           grep -q 'parse_hole_details' supabase/functions/platoon-import/index.ts
-          python - <<'PY'
-          from pathlib import Path
-          src=Path('supabase/functions/platoon-import/index.ts').read_text()
-          Path('/tmp/platoon-import-check.ts').write_text('// @ts-nocheck\n'+src)
-          PY
-          deno check /tmp/platoon-import-check.ts
+          cd supabase/functions/platoon-import
+          check_file=$(mktemp ./validate-XXXXXXXX.ts)
+          trap 'rm -f "$check_file"' EXIT
+          # Keep the syntax and dependency check beside index.ts for relative imports.
+          { echo '// @ts-nocheck'; cat index.ts; } > "$check_file"
+          deno check "$check_file"
